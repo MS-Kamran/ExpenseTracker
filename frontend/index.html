@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ledger" />
+  <meta name="description" content="Zero-cost minimalist personal expense tracker PWA backed by Google Sheets." />
+  <title>Ledger — Expense Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Pull-to-Refresh Indicator -->
+    <div class="ptr-indicator" id="ptrIndicator" aria-hidden="true">
+      <span id="ptrText">Pull to sync</span>
+    </div>
+
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">৳</span>
+        <div class="brand-text">
+          <h1 class="brand-title">LEDGER</h1>
+          <button type="button" id="syncStatusBtn" class="sync-pill" aria-label="Connection and sync settings">
+            <span class="sync-dot" id="syncDot"></span>
+            <span id="syncText">Checking...</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" id="quickIncomeBtn" class="icon-pill-btn" title="Log Income" aria-label="Log Income">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+          <span>Income</span>
+        </button>
+        <button type="button" id="refreshBtn" class="icon-btn" title="Sync with Google Sheets" aria-label="Sync with Google Sheets">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Timeframe Selector -->
+    <div class="timeframe-bar" role="tablist" aria-label="Timeframe filter">
+      <button type="button" class="tf-btn" data-tf="daily" role="tab" aria-selected="false">Daily</button>
+      <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">Weekly</button>
+      <button type="button" class="tf-btn active" data-tf="monthly" role="tab" aria-selected="true">Monthly</button>
+    </div>
+
+    <!-- Main Views -->
+    <main class="main-content">
+      <!-- DASHBOARD VIEW -->
+      <section id="viewDashboard" class="view active" aria-label="Dashboard">
+        <!-- Net Balance Hero Card -->
+        <article class="card hero-card">
+          <div class="hero-top">
+            <div>
+              <span class="label-muted" id="periodLabel">THIS MONTH · NET BALANCE</span>
+              <div class="hero-amount" id="heroNetBalance">৳0</div>
+            </div>
+            <div class="status-badge neutral" id="statusBadge" aria-live="polite">
+              <span id="statusSign"></span>
+              <span id="statusLabel">EVEN</span>
+            </div>
+          </div>
+
+          <div class="ratio-track" aria-hidden="true">
+            <div class="ratio-fill" id="spendRatioBar" style="width: 0%"></div>
+          </div>
+          <div class="hero-foot">
+            <span class="muted-small" id="spendRatioText">No activity logged yet</span>
+            <span class="muted-small" id="periodDateRange"></span>
+          </div>
+        </article>
+
+        <!-- 4 KPI Summary Cards -->
+        <div class="kpi-grid">
+          <article class="card kpi-card">
+            <span class="label-muted">TOTAL INCOME</span>
+            <div class="kpi-value" id="kpiIncome">৳0</div>
+            <span class="kpi-sub" id="kpiIncomeCount">0 entries</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="label-muted">TOTAL SPENT</span>
+            <div class="kpi-value" id="kpiSpent">৳0</div>
+            <span class="kpi-sub" id="kpiSpentCount">0 entries</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="label-muted">NET BALANCE</span>
+            <div class="kpi-value" id="kpiNet">৳0</div>
+            <span class="kpi-sub" id="kpiNetStatus">No activity</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="label-muted">DAILY AVG SPEND</span>
+            <div class="kpi-value" id="kpiDailyAvg">৳0</div>
+            <span class="kpi-sub" id="kpiAvgBasis">Per active day</span>
+          </article>
+        </div>
+
+        <!-- Category Breakdown Chart Card -->
+        <article class="card chart-card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Category Breakdown</h2>
+              <p class="card-subtitle" id="categorySelectedInfo">Tap a slice or bar for exact share</p>
+            </div>
+            <div class="mini-toggle" role="group" aria-label="Category chart style">
+              <button type="button" class="mini-btn active" data-cat-chart="doughnut">Ring</button>
+              <button type="button" class="mini-btn" data-cat-chart="bar">Bar</button>
+            </div>
+          </div>
+
+          <div class="chart-wrap category-chart-wrap" id="categoryChartContainer">
+            <canvas id="categoryChart"></canvas>
+            <div class="doughnut-center" id="doughnutCenter">
+              <span class="label-muted" id="doughnutCenterLabel">SPENT</span>
+              <strong id="doughnutCenterVal">৳0</strong>
+            </div>
+          </div>
+          <div class="empty-state hidden" id="categoryEmpty">
+            No expenses logged in this period yet.
+          </div>
+          <ul class="breakdown-list" id="categoryBreakdownList"></ul>
+        </article>
+
+        <!-- Spending Trend Chart Card -->
+        <article class="card chart-card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Spending Trend</h2>
+              <p class="card-subtitle" id="trendSelectedInfo">Spending trajectory across period</p>
+            </div>
+            <div class="mini-toggle" role="group" aria-label="Trend chart style">
+              <button type="button" class="mini-btn active" data-trend-chart="bar">Bar</button>
+              <button type="button" class="mini-btn" data-trend-chart="line">Line</button>
+            </div>
+          </div>
+
+          <div class="chart-wrap trend-chart-wrap" id="trendChartContainer">
+            <canvas id="trendChart"></canvas>
+          </div>
+          <div class="empty-state hidden" id="trendEmpty">
+            Add expenses to visualize spending spikes.
+          </div>
+        </article>
+
+        <!-- Recent Transactions Preview -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Recent Activity</h2>
+              <p class="card-subtitle">Swipe left or tap trash to delete</p>
+            </div>
+            <button type="button" class="text-link-btn" id="seeAllHistoryBtn">View All →</button>
+          </div>
+          <ul class="tx-list" id="recentTxList"></ul>
+          <div class="empty-state hidden" id="recentEmpty">
+            <p>No transactions recorded for this timeframe.</p>
+            <button type="button" class="btn-secondary empty-cta" id="emptyLogBtn">+ Log First Expense</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- HISTORY VIEW -->
+      <section id="viewHistory" class="view" aria-label="Transaction History">
+        <article class="card history-controls">
+          <div class="segmented" role="group" aria-label="Transaction type filter">
+            <button type="button" class="seg-btn active" data-type-filter="all">All</button>
+            <button type="button" class="seg-btn" data-type-filter="expense">Expenses</button>
+            <button type="button" class="seg-btn" data-type-filter="income">Income</button>
+          </div>
+
+          <div class="search-row">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input type="search" id="historySearch" class="search-input" enterkeyhint="search" placeholder="Search note, category, or source..." autocomplete="off" />
+          </div>
+
+          <div class="pill-scroller" id="historyCategoryPills" aria-label="Filter by category"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Transactions</h2>
+              <p class="card-subtitle" id="historyScopeLabel">This Month</p>
+            </div>
+            <button type="button" class="mini-btn" id="historyAllTimeBtn" aria-pressed="false">All Time</button>
+            <span class="muted-small" id="historyCountLabel">0 items</span>
+          </div>
+          <ul class="tx-list" id="historyTxList"></ul>
+          <div class="empty-state hidden" id="historyEmpty">
+            No matching transactions found.
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-btn active" data-nav="dashboard" aria-current="page" aria-label="Dashboard">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="1.5" />
+          <rect x="14" y="3" width="7" height="5" rx="1.5" />
+          <rect x="14" y="12" width="7" height="9" rx="1.5" />
+          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+        </svg>
+        <span>Dashboard</span>
+      </button>
+
+      <button type="button" class="nav-add-btn" id="openAddModalBtn" aria-label="Add transaction">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        <span>Add</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-nav="history" aria-label="History">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l4 2" />
+        </svg>
+        <span>History</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Quick Entry Bottom Sheet Modal -->
+  <div class="modal-backdrop hidden" id="entryModal" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+    <div class="bottom-sheet" id="entrySheet">
+      <div class="sheet-drag-zone" id="entryDragZone">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <h2 id="entryModalTitle" class="sheet-title">Quick Entry</h2>
+          <button type="button" class="icon-btn" id="closeEntryBtn" aria-label="Close modal">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Expense / Income Segmented Toggle -->
+      <div class="segmented entry-mode-toggle" role="tablist" aria-label="Entry type">
+        <button type="button" class="seg-btn active" id="modeExpenseBtn" data-entry-mode="expense" role="tab" aria-selected="true">Expense</button>
+        <button type="button" class="seg-btn" id="modeIncomeBtn" data-entry-mode="income" role="tab" aria-selected="false">Salary / Income</button>
+      </div>
+
+      <form id="entryForm" novalidate>
+        <!-- Amount Input -->
+        <div class="amount-box">
+          <span class="currency-prefix">৳</span>
+          <input
+            type="number"
+            id="amountInput"
+            class="amount-input"
+            inputmode="decimal"
+            enterkeyhint="done"
+            step="0.01"
+            min="0.01"
+            placeholder="0"
+            required
+            aria-label="Amount in BDT"
+          />
+        </div>
+
+        <!-- Quick Amount Chips -->
+        <div class="quick-chips" aria-label="Quick amount increments">
+          <button type="button" class="chip-btn" data-quick-amt="50">+50</button>
+          <button type="button" class="chip-btn" data-quick-amt="100">+100</button>
+          <button type="button" class="chip-btn" data-quick-amt="500">+500</button>
+          <button type="button" class="chip-btn" data-quick-amt="1000">+1,000</button>
+          <button type="button" class="chip-btn" id="clearAmountBtn">Clear</button>
+        </div>
+
+        <!-- Expense Fields -->
+        <div id="expenseFields">
+          <div class="field-header">
+            <label class="label-muted">CATEGORY</label>
+            <button type="button" class="text-link-btn" id="toggleCustomCatBtn">+ Custom</button>
+          </div>
+
+          <div class="custom-cat-row hidden" id="customCatRow">
+            <input type="text" id="customCatInput" class="text-input" enterkeyhint="done" placeholder="New category name..." maxlength="32" />
+            <button type="button" class="btn-secondary" id="addCustomCatBtn">Add</button>
+          </div>
+
+          <div class="pill-grid" id="expenseCategoryPills"></div>
+
+          <div class="two-col-fields">
+            <div class="field-group">
+              <label for="noteInput" class="label-muted">NOTE (OPTIONAL)</label>
+              <input type="text" id="noteInput" class="text-input" enterkeyhint="done" placeholder="Lunch, rickshaw, coffee..." maxlength="100" />
+            </div>
+            <div class="field-group date-group">
+              <label for="dateInput" class="label-muted">DATE</label>
+              <input type="date" id="dateInput" class="text-input" required />
+            </div>
+          </div>
+        </div>
+
+        <!-- Income Fields -->
+        <div id="incomeFields" class="hidden">
+          <div class="field-header">
+            <label class="label-muted">INCOME SOURCE</label>
+          </div>
+          <div class="pill-grid" id="incomeSourcePills"></div>
+
+          <div class="two-col-fields">
+            <div class="field-group">
+              <label for="sourceInput" class="label-muted">SOURCE LABEL</label>
+              <input type="text" id="sourceInput" class="text-input" enterkeyhint="done" placeholder="Monthly Salary, Freelance..." maxlength="80" />
+            </div>
+            <div class="field-group date-group">
+              <label for="incomeDateInput" class="label-muted">DATE</label>
+              <input type="date" id="incomeDateInput" class="text-input" required />
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-primary save-btn" id="saveEntryBtn">
+          Save Expense
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sync & Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="bottom-sheet" id="settingsSheet">
+      <div class="sheet-drag-zone" id="settingsDragZone">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <h2 id="settingsModalTitle" class="sheet-title">Google Sheets Sync</h2>
+          <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-body">
+        <p class="card-subtitle">
+          Paste your deployed Google Apps Script Web App URL below (or set <code>CONFIG.APPS_SCRIPT_URL</code> in <code>app.js</code>).
+        </p>
+
+        <div class="field-group">
+          <label for="apiUrlInput" class="label-muted">APPS SCRIPT WEB APP URL</label>
+          <input type="url" id="apiUrlInput" class="text-input" enterkeyhint="done" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+
+        <div class="settings-meta">
+          <div><span class="label-muted">PENDING QUEUE:</span> <strong id="pendingQueueCount">0</strong></div>
+          <div><span class="label-muted">LAST SYNC:</span> <strong id="lastSyncTime">Never</strong></div>
+        </div>
+
+        <div class="settings-actions">
+          <button type="button" class="btn-primary" id="saveApiUrlBtn">Save &amp; Sync Now</button>
+          <button type="button" class="btn-secondary" id="clearCacheBtn">Reset Local Cache</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification (with optional Undo button) -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite">
+    <span id="toastMessage"></span>
+    <button type="button" id="toastUndoBtn" class="toast-undo hidden">Undo</button>
+  </div>
+</body>
+</html>
