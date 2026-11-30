@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" id="themeColorMeta" content="#000000" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -29,7 +29,10 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">৳</span>
         <div class="brand-text">
-          <h1 class="brand-title">LEDGER</h1>
+          <div class="brand-title-row">
+            <h1 class="brand-title">LEDGER</h1>
+            <span class="alert-pill hidden" id="headerAlertPill">OVER TARGET</span>
+          </div>
           <button type="button" id="syncStatusBtn" class="sync-pill" aria-label="Connection and sync settings">
             <span class="sync-dot" id="syncDot"></span>
             <span id="syncText">Checking...</span>
@@ -38,6 +41,15 @@
       </div>
 
       <div class="top-actions">
+        <button type="button" id="themeToggleBtn" class="icon-btn" title="Toggle Day / Night mode" aria-label="Toggle Day / Night mode">
+          <svg id="themeIconSun" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <svg id="themeIconMoon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
         <button type="button" id="quickIncomeBtn" class="icon-pill-btn" title="Log Income" aria-label="Log Income">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 19V5M5 12l7-7 7 7" />
@@ -55,11 +67,29 @@
       </div>
     </header>
 
+    <!-- Target Exceeded Red Alert Banner -->
+    <button type="button" class="target-alert-banner hidden" id="targetAlertBanner" aria-live="assertive">
+      <div class="alert-banner-left">
+        <span class="alert-banner-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </span>
+        <div class="alert-banner-copy">
+          <strong id="targetAlertTitle">EXPENSE TARGET EXCEEDED</strong>
+          <span id="targetAlertDesc">You crossed your 30% monthly expense cap</span>
+        </div>
+      </div>
+      <span class="alert-banner-cta">Target</span>
+    </button>
+
     <!-- Timeframe Selector -->
     <div class="timeframe-bar" role="tablist" aria-label="Timeframe filter">
-      <button type="button" class="tf-btn" data-tf="daily" role="tab" aria-selected="false">Daily</button>
+      <button type="button" class="tf-btn active" data-tf="daily" role="tab" aria-selected="true">Daily</button>
       <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">Weekly</button>
-      <button type="button" class="tf-btn active" data-tf="monthly" role="tab" aria-selected="true">Monthly</button>
+      <button type="button" class="tf-btn" data-tf="monthly" role="tab" aria-selected="false">Monthly</button>
     </div>
 
     <!-- Main Views -->
@@ -70,7 +100,7 @@
         <article class="card hero-card">
           <div class="hero-top">
             <div>
-              <span class="label-muted" id="periodLabel">THIS MONTH · NET BALANCE</span>
+              <span class="label-muted" id="periodLabel">TODAY · NET BALANCE</span>
               <div class="hero-amount" id="heroNetBalance">৳0</div>
             </div>
             <div class="status-badge neutral" id="statusBadge" aria-live="polite">
@@ -88,24 +118,77 @@
           </div>
         </article>
 
+        <!-- Monthly Expense & Savings Target Card -->
+        <article class="card target-card" id="targetTrackerCard">
+          <div class="card-head target-card-head">
+            <div>
+              <div class="target-title-row">
+                <h2 class="card-title">Monthly Split Target</h2>
+                <span class="target-state-badge" id="targetStateBadge">ON TRACK</span>
+              </div>
+              <p class="card-subtitle" id="targetCardSubtitle">Max 30% Expense · Min 70% Savings</p>
+            </div>
+            <button type="button" class="mini-pill-action" id="openTargetModalBtn" aria-label="Configure monthly expense and savings target">
+              <span id="targetSplitBtnLabel">30 / 70%</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="target-meter-wrap" id="targetMeterWrap">
+            <div class="target-meter-track">
+              <div class="target-meter-fill" id="targetProgressFill" style="width: 0%"></div>
+              <div class="target-marker" id="targetMarker" style="left: 30%" title="Expense Limit">
+                <span class="target-marker-label" id="targetMarkerLabel">30%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="target-stats-grid" id="targetStatsGrid">
+            <div class="target-stat-cell">
+              <span class="label-muted">SPENT</span>
+              <strong class="target-stat-val" id="targetSpentPct">0%</strong>
+              <span class="target-stat-sub" id="targetSpentAmt">৳0</span>
+            </div>
+            <div class="target-stat-cell">
+              <span class="label-muted">MAX CAP</span>
+              <strong class="target-stat-val" id="targetLimitPct">30%</strong>
+              <span class="target-stat-sub" id="targetLimitAmt">৳0</span>
+            </div>
+            <div class="target-stat-cell">
+              <span class="label-muted">SAVINGS</span>
+              <strong class="target-stat-val" id="targetSavingsPct">100%</strong>
+              <span class="target-stat-sub" id="targetSavingsAmt">৳0</span>
+            </div>
+          </div>
+
+          <div class="target-foot" id="targetDailyPace">
+            Log monthly income or set a baseline to track your split.
+          </div>
+
+          <div class="target-allocations-list" id="targetAllocationsList"></div>
+        </article>
+
         <!-- 4 KPI Summary Cards -->
         <div class="kpi-grid">
-          <article class="card kpi-card">
+          <article class="card kpi-card interactive-card" data-kpi-action="income">
             <span class="label-muted">TOTAL INCOME</span>
             <div class="kpi-value" id="kpiIncome">৳0</div>
             <span class="kpi-sub" id="kpiIncomeCount">0 entries</span>
           </article>
-          <article class="card kpi-card">
+          <article class="card kpi-card interactive-card" data-kpi-action="expense">
             <span class="label-muted">TOTAL SPENT</span>
             <div class="kpi-value" id="kpiSpent">৳0</div>
             <span class="kpi-sub" id="kpiSpentCount">0 entries</span>
           </article>
-          <article class="card kpi-card">
+          <article class="card kpi-card interactive-card" data-kpi-action="target">
             <span class="label-muted">NET BALANCE</span>
             <div class="kpi-value" id="kpiNet">৳0</div>
             <span class="kpi-sub" id="kpiNetStatus">No activity</span>
           </article>
-          <article class="card kpi-card">
+          <article class="card kpi-card interactive-card" data-kpi-action="trend">
             <span class="label-muted">DAILY AVG SPEND</span>
             <div class="kpi-value" id="kpiDailyAvg">৳0</div>
             <span class="kpi-sub" id="kpiAvgBasis">Per active day</span>
@@ -135,11 +218,15 @@
           <div class="empty-state hidden" id="categoryEmpty">
             No expenses logged in this period yet.
           </div>
+          <div class="cat-drilldown-bar hidden" id="categoryDrilldownBar">
+            <span id="catDrilldownText">Selected</span>
+            <button type="button" class="text-link-btn" id="catViewHistoryBtn">View in History →</button>
+          </div>
           <ul class="breakdown-list" id="categoryBreakdownList"></ul>
         </article>
 
         <!-- Spending Trend Chart Card -->
-        <article class="card chart-card">
+        <article class="card chart-card" id="trendCard">
           <div class="card-head">
             <div>
               <h2 class="card-title">Spending Trend</h2>
@@ -164,7 +251,7 @@
           <div class="card-head">
             <div>
               <h2 class="card-title">Recent Activity</h2>
-              <p class="card-subtitle">Swipe left or tap trash to delete</p>
+              <p class="card-subtitle">Tap to inspect/repeat · Swipe left to delete</p>
             </div>
             <button type="button" class="text-link-btn" id="seeAllHistoryBtn">View All →</button>
           </div>
@@ -179,6 +266,14 @@
       <!-- HISTORY VIEW -->
       <section id="viewHistory" class="view" aria-label="Transaction History">
         <article class="card history-controls">
+          <!-- Scope Switcher (Defaults to All Time so history is always visible!) -->
+          <div class="segmented history-scope-toggle" role="group" aria-label="History date range">
+            <button type="button" class="seg-btn active" data-history-scope="all">All Time</button>
+            <button type="button" class="seg-btn" data-history-scope="monthly">Month</button>
+            <button type="button" class="seg-btn" data-history-scope="weekly">7 Days</button>
+            <button type="button" class="seg-btn" data-history-scope="daily">Today</button>
+          </div>
+
           <div class="segmented" role="group" aria-label="Transaction type filter">
             <button type="button" class="seg-btn active" data-type-filter="all">All</button>
             <button type="button" class="seg-btn" data-type-filter="expense">Expenses</button>
@@ -190,24 +285,44 @@
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            <input type="search" id="historySearch" class="search-input" enterkeyhint="search" placeholder="Search note, category, or source..." autocomplete="off" />
+            <input type="search" id="historySearch" class="search-input" enterkeyhint="search" placeholder="Search note, category, amount, or date..." autocomplete="off" />
+            <button type="button" id="clearHistorySearchBtn" class="search-clear-btn hidden" aria-label="Clear search">×</button>
           </div>
 
           <div class="pill-scroller" id="historyCategoryPills" aria-label="Filter by category"></div>
         </article>
 
         <article class="card">
-          <div class="card-head">
+          <div class="card-head history-list-head">
             <div>
               <h2 class="card-title">Transactions</h2>
-              <p class="card-subtitle" id="historyScopeLabel">This Month</p>
+              <p class="card-subtitle" id="historyScopeLabel">All Time</p>
             </div>
-            <button type="button" class="mini-btn" id="historyAllTimeBtn" aria-pressed="false">All Time</button>
-            <span class="muted-small" id="historyCountLabel">0 items</span>
+            <span class="history-count-pill" id="historyCountLabel">0 items</span>
           </div>
-          <ul class="tx-list" id="historyTxList"></ul>
+
+          <div class="history-summary-strip hidden" id="historySummaryStrip">
+            <div class="hist-sum-item">
+              <span class="label-muted">IN</span>
+              <strong id="historySumIncome">+৳0</strong>
+            </div>
+            <div class="hist-sum-item">
+              <span class="label-muted">OUT</span>
+              <strong id="historySumExpense">−৳0</strong>
+            </div>
+            <div class="hist-sum-item">
+              <span class="label-muted">NET</span>
+              <strong id="historySumNet">৳0</strong>
+            </div>
+          </div>
+
+          <div class="history-groups" id="historyTxList"></div>
           <div class="empty-state hidden" id="historyEmpty">
-            No matching transactions found.
+            <p id="historyEmptyText">No matching transactions found.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn-secondary empty-cta hidden" id="historyResetFiltersBtn">Reset Filters</button>
+              <button type="button" class="btn-secondary empty-cta" id="historySyncBtn">Sync Sheet</button>
+            </div>
           </div>
         </article>
       </section>
@@ -243,14 +358,213 @@
     </nav>
   </div>
 
-  <!-- Quick Entry Bottom Sheet Modal -->
+  <!-- Quick Entry Bottom Sheet Modal (Keyboard-Safe Flex Architecture) -->
   <div class="modal-backdrop hidden" id="entryModal" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
     <div class="bottom-sheet" id="entrySheet">
       <div class="sheet-drag-zone" id="entryDragZone">
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="sheet-header">
           <h2 id="entryModalTitle" class="sheet-title">Quick Entry</h2>
-          <button type="button" class="icon-btn" id="closeEntryBtn" aria-label="Close modal">
+          <div class="sheet-header-actions">
+            <button type="button" class="mini-pill-action kb-done-btn" id="dismissKeyboardBtn">Done</button>
+            <button type="button" class="icon-btn" id="closeEntryBtn" aria-label="Close modal">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <form id="entryForm" class="sheet-form" novalidate>
+        <div class="sheet-scroll-body" id="entryScrollBody">
+          <!-- Expense / Income Segmented Toggle -->
+          <div class="segmented entry-mode-toggle" role="tablist" aria-label="Entry type">
+            <button type="button" class="seg-btn active" id="modeExpenseBtn" data-entry-mode="expense" role="tab" aria-selected="true">Expense</button>
+            <button type="button" class="seg-btn" id="modeIncomeBtn" data-entry-mode="income" role="tab" aria-selected="false">Salary / Income</button>
+          </div>
+
+          <!-- Amount Input -->
+          <div class="amount-box" id="amountBoxWrap">
+            <span class="currency-prefix">৳</span>
+            <input
+              type="number"
+              id="amountInput"
+              class="amount-input"
+              inputmode="decimal"
+              enterkeyhint="done"
+              step="0.01"
+              min="0.01"
+              placeholder="0"
+              required
+              aria-label="Amount in BDT"
+            />
+            <button type="button" id="clearAmountBtn" class="inline-clear-btn hidden" aria-label="Clear amount">×</button>
+          </div>
+
+          <!-- Live Monthly Target Impact Preview -->
+          <div class="entry-impact-pill hidden" id="entryTargetImpact" aria-live="polite"></div>
+
+          <!-- Auto-Suggested Frequent Amounts -->
+          <div class="suggest-section" id="suggestedAmountsWrap">
+            <div class="suggest-head">
+              <span class="label-muted" id="suggestLabel">MOST USED</span>
+              <span class="muted-tiny" id="suggestHint">Tap to fill</span>
+            </div>
+            <div class="suggest-chips" id="suggestedAmountPills" aria-label="Suggested frequent amounts"></div>
+          </div>
+
+          <!-- Quick Increment Chips -->
+          <div class="quick-chips" aria-label="Quick amount increments">
+            <button type="button" class="chip-btn" data-quick-amt="50">+50</button>
+            <button type="button" class="chip-btn" data-quick-amt="100">+100</button>
+            <button type="button" class="chip-btn" data-quick-amt="500">+500</button>
+            <button type="button" class="chip-btn" data-quick-amt="1000">+1,000</button>
+          </div>
+
+          <!-- Expense Fields -->
+          <div id="expenseFields">
+            <div class="field-header">
+              <label class="label-muted">CATEGORY</label>
+              <button type="button" class="text-link-btn" id="toggleCustomCatBtn">+ Custom</button>
+            </div>
+
+            <div class="custom-cat-row hidden" id="customCatRow">
+              <input type="text" id="customCatInput" class="text-input" enterkeyhint="done" placeholder="New category name..." maxlength="32" />
+              <button type="button" class="btn-secondary" id="addCustomCatBtn">Add</button>
+            </div>
+
+            <div class="pill-grid" id="expenseCategoryPills"></div>
+
+            <!-- Frequent Note Suggestions -->
+            <div class="suggest-notes-wrap hidden" id="frequentNotesWrap">
+              <span class="label-muted">FREQUENT NOTES</span>
+              <div class="pill-scroller" id="frequentNotePills"></div>
+            </div>
+
+            <div class="two-col-fields">
+              <div class="field-group">
+                <label for="noteInput" class="label-muted">NOTE (OPTIONAL)</label>
+                <input type="text" id="noteInput" class="text-input" enterkeyhint="done" placeholder="Lunch, rickshaw, coffee..." maxlength="100" />
+              </div>
+              <div class="field-group date-group">
+                <label for="dateInput" class="label-muted">DATE</label>
+                <input type="date" id="dateInput" class="text-input" required />
+              </div>
+            </div>
+          </div>
+
+          <!-- Income Fields -->
+          <div id="incomeFields" class="hidden">
+            <div class="field-header">
+              <label class="label-muted">INCOME SOURCE</label>
+            </div>
+            <div class="pill-grid" id="incomeSourcePills"></div>
+
+            <div class="two-col-fields">
+              <div class="field-group">
+                <label for="sourceInput" class="label-muted">SOURCE LABEL</label>
+                <input type="text" id="sourceInput" class="text-input" enterkeyhint="done" placeholder="Monthly Salary, Freelance..." maxlength="80" />
+              </div>
+              <div class="field-group date-group">
+                <label for="incomeDateInput" class="label-muted">DATE</label>
+                <input type="date" id="incomeDateInput" class="text-input" required />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-footer">
+          <button type="submit" class="btn-primary save-btn" id="saveEntryBtn">
+            Save Expense
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Monthly Split Target Settings Modal -->
+  <div class="modal-backdrop hidden" id="targetModal" role="dialog" aria-modal="true" aria-labelledby="targetModalTitle">
+    <div class="bottom-sheet" id="targetSheet">
+      <div class="sheet-drag-zone" id="targetDragZone">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <h2 id="targetModalTitle" class="sheet-title">Monthly Split Target</h2>
+          <div class="sheet-header-actions">
+            <button type="button" class="mini-pill-action kb-done-btn" data-dismiss-kb>Done</button>
+            <button type="button" class="icon-btn" id="closeTargetBtn" aria-label="Close target settings">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <form id="targetForm" class="sheet-form" novalidate>
+        <div class="sheet-scroll-body">
+          <div class="toggle-row">
+            <div>
+              <strong class="toggle-title">Red Alert Target Guard</strong>
+              <p class="card-subtitle">Turn UI red &amp; warn if spending crosses limit</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="targetEnabledToggle" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="field-header">
+            <label class="label-muted">PRE-SUGGESTED PRESETS</label>
+          </div>
+          <div class="preset-grid" id="targetPresetGrid">
+            <button type="button" class="cat-pill target-preset-btn" data-preset-id="saver3070">30/70 Saver</button>
+            <button type="button" class="cat-pill target-preset-btn" data-preset-id="rule503020">50/30/20</button>
+            <button type="button" class="cat-pill target-preset-btn" data-preset-id="travelLife">Travel &amp; Food</button>
+            <button type="button" class="cat-pill target-preset-btn" data-preset-id="studentLean">Student 50/50</button>
+          </div>
+
+          <div class="target-builder-head">
+            <div class="target-builder-title">
+              <span class="label-muted">CUSTOM CATEGORY ALLOCATIONS</span>
+              <span class="target-total-pill" id="targetAllocationTotalBadge">Total: 100%</span>
+            </div>
+            <button type="button" class="text-link-btn" id="autoBalanceTargetBtn">Balance 100%</button>
+          </div>
+
+          <div class="target-rows-container" id="targetRowsContainer"></div>
+          <datalist id="targetCategorySuggestions"></datalist>
+
+          <div class="target-quick-add-bar">
+            <button type="button" class="mini-pill-action" id="addTargetRowBtn">+ Add Custom Category</button>
+            <button type="button" class="note-chip" data-quick-bucket="Travel|expense|10">+ Travel</button>
+            <button type="button" class="note-chip" data-quick-bucket="Food|expense|15">+ Food</button>
+            <button type="button" class="note-chip" data-quick-bucket="Bills & Utilities|expense|10">+ Bills</button>
+            <button type="button" class="note-chip" data-quick-bucket="Savings|savings|20">+ Savings</button>
+          </div>
+
+          <div class="field-group target-goal-field">
+            <label for="targetIncomeGoalInput" class="label-muted">BASELINE MONTHLY INCOME (OPTIONAL)</label>
+            <input type="number" id="targetIncomeGoalInput" class="text-input" inputmode="decimal" min="0" step="100" placeholder="0 = Use logged monthly income automatically" />
+            <span class="muted-small" id="targetPreviewHint">Uses logged income when available; baseline is fallback if none logged yet.</span>
+          </div>
+        </div>
+
+        <div class="sheet-footer">
+          <button type="submit" class="btn-primary">Save Target</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Transaction Inspect / Repeat / Edit Modal -->
+  <div class="modal-backdrop hidden" id="txActionModal" role="dialog" aria-modal="true" aria-labelledby="txActionTitle">
+    <div class="bottom-sheet" id="txActionSheet">
+      <div class="sheet-drag-zone" id="txActionDragZone">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <h2 id="txActionTitle" class="sheet-title">Transaction Details</h2>
+          <button type="button" class="icon-btn" id="closeTxActionBtn" aria-label="Close transaction details">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
@@ -258,88 +572,22 @@
         </div>
       </div>
 
-      <!-- Expense / Income Segmented Toggle -->
-      <div class="segmented entry-mode-toggle" role="tablist" aria-label="Entry type">
-        <button type="button" class="seg-btn active" id="modeExpenseBtn" data-entry-mode="expense" role="tab" aria-selected="true">Expense</button>
-        <button type="button" class="seg-btn" id="modeIncomeBtn" data-entry-mode="income" role="tab" aria-selected="false">Salary / Income</button>
+      <div class="sheet-scroll-body tx-detail-body">
+        <div class="tx-detail-hero">
+          <span class="label-muted" id="txDetailType">EXPENSE</span>
+          <div class="tx-detail-amount" id="txDetailAmount">৳0</div>
+          <div class="tx-detail-meta" id="txDetailMeta">Food · Nov 30</div>
+          <div class="tx-detail-note hidden" id="txDetailNote"></div>
+        </div>
+
+        <div class="tx-detail-actions">
+          <button type="button" class="btn-primary" id="txRepeatBtn">Log Again (Today)</button>
+          <div class="two-btn-row">
+            <button type="button" class="btn-secondary" id="txEditBtn">Edit</button>
+            <button type="button" class="btn-secondary btn-danger-outline" id="txDeleteBtn">Delete</button>
+          </div>
+        </div>
       </div>
-
-      <form id="entryForm" novalidate>
-        <!-- Amount Input -->
-        <div class="amount-box">
-          <span class="currency-prefix">৳</span>
-          <input
-            type="number"
-            id="amountInput"
-            class="amount-input"
-            inputmode="decimal"
-            enterkeyhint="done"
-            step="0.01"
-            min="0.01"
-            placeholder="0"
-            required
-            aria-label="Amount in BDT"
-          />
-        </div>
-
-        <!-- Quick Amount Chips -->
-        <div class="quick-chips" aria-label="Quick amount increments">
-          <button type="button" class="chip-btn" data-quick-amt="50">+50</button>
-          <button type="button" class="chip-btn" data-quick-amt="100">+100</button>
-          <button type="button" class="chip-btn" data-quick-amt="500">+500</button>
-          <button type="button" class="chip-btn" data-quick-amt="1000">+1,000</button>
-          <button type="button" class="chip-btn" id="clearAmountBtn">Clear</button>
-        </div>
-
-        <!-- Expense Fields -->
-        <div id="expenseFields">
-          <div class="field-header">
-            <label class="label-muted">CATEGORY</label>
-            <button type="button" class="text-link-btn" id="toggleCustomCatBtn">+ Custom</button>
-          </div>
-
-          <div class="custom-cat-row hidden" id="customCatRow">
-            <input type="text" id="customCatInput" class="text-input" enterkeyhint="done" placeholder="New category name..." maxlength="32" />
-            <button type="button" class="btn-secondary" id="addCustomCatBtn">Add</button>
-          </div>
-
-          <div class="pill-grid" id="expenseCategoryPills"></div>
-
-          <div class="two-col-fields">
-            <div class="field-group">
-              <label for="noteInput" class="label-muted">NOTE (OPTIONAL)</label>
-              <input type="text" id="noteInput" class="text-input" enterkeyhint="done" placeholder="Lunch, rickshaw, coffee..." maxlength="100" />
-            </div>
-            <div class="field-group date-group">
-              <label for="dateInput" class="label-muted">DATE</label>
-              <input type="date" id="dateInput" class="text-input" required />
-            </div>
-          </div>
-        </div>
-
-        <!-- Income Fields -->
-        <div id="incomeFields" class="hidden">
-          <div class="field-header">
-            <label class="label-muted">INCOME SOURCE</label>
-          </div>
-          <div class="pill-grid" id="incomeSourcePills"></div>
-
-          <div class="two-col-fields">
-            <div class="field-group">
-              <label for="sourceInput" class="label-muted">SOURCE LABEL</label>
-              <input type="text" id="sourceInput" class="text-input" enterkeyhint="done" placeholder="Monthly Salary, Freelance..." maxlength="80" />
-            </div>
-            <div class="field-group date-group">
-              <label for="incomeDateInput" class="label-muted">DATE</label>
-              <input type="date" id="incomeDateInput" class="text-input" required />
-            </div>
-          </div>
-        </div>
-
-        <button type="submit" class="btn-primary save-btn" id="saveEntryBtn">
-          Save Expense
-        </button>
-      </form>
     </div>
   </div>
 
@@ -350,15 +598,18 @@
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="sheet-header">
           <h2 id="settingsModalTitle" class="sheet-title">Google Sheets Sync</h2>
-          <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
-          </button>
+          <div class="sheet-header-actions">
+            <button type="button" class="mini-pill-action kb-done-btn" data-dismiss-kb>Done</button>
+            <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
 
-      <div class="settings-body">
+      <div class="sheet-scroll-body settings-body">
         <p class="card-subtitle">
           Paste your deployed Google Apps Script Web App URL below (or set <code>CONFIG.APPS_SCRIPT_URL</code> in <code>app.js</code>).
         </p>
