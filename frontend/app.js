@@ -618,6 +618,25 @@ async function dispatchMutation(payload) {
    Financial Calculations, Timeframe Filtering & Monthly Target Guard
    -------------------------------------------------------------------------- */
 
+function formatRangeEndpoint(dateStr, includeYear = false) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(includeYear ? { year: 'numeric' } : {}),
+  });
+}
+
+function diffDaysInclusive(startStr, endStr) {
+  const [sy, sm, sd] = startStr.split('-').map(Number);
+  const [ey, em, ed] = endStr.split('-').map(Number);
+  const startMs = Date.UTC(sy, sm - 1, sd);
+  const endMs = Date.UTC(ey, em - 1, ed);
+  return Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+}
+
 function getTimeframeBounds(tf) {
   const today = getTodayStr();
   if (tf === 'daily') {
@@ -641,6 +660,43 @@ function getTimeframeBounds(tf) {
       avgBasis: '7-day average',
     };
   }
+  if (tf === 'all') {
+    const allDates = [...state.expenses, ...state.income]
+      .map((item) => normalizeDateStr(item.date))
+      .filter(Boolean)
+      .sort();
+
+    if (allDates.length === 0) {
+      return {
+        start: null,
+        end: null,
+        label: 'ALL TIME',
+        rangeText: 'Full history',
+        avgDivisor: 1,
+        avgBasis: 'All-time total',
+      };
+    }
+
+    const minDate = allDates[0];
+    const maxDate = allDates[allDates.length - 1];
+    const spanEnd = maxDate > today ? maxDate : today;
+    const spanDays = diffDaysInclusive(minDate, spanEnd);
+    const currentYear = today.slice(0, 4);
+    const includeYear = minDate.slice(0, 4) !== maxDate.slice(0, 4) || minDate.slice(0, 4) !== currentYear;
+    const rangeText =
+      minDate === maxDate
+        ? formatRangeEndpoint(minDate, includeYear)
+        : `${formatRangeEndpoint(minDate, includeYear)} – ${formatRangeEndpoint(maxDate, includeYear)}`;
+
+    return {
+      start: null,
+      end: null,
+      label: 'ALL TIME',
+      rangeText,
+      avgDivisor: spanDays,
+      avgBasis: `${spanDays} day${spanDays > 1 ? 's' : ''} total`,
+    };
+  }
   const monthStart = `${today.slice(0, 7)}-01`;
   const dayOfMonth = Math.max(1, Number(today.slice(8, 10)) || 1);
   const dt = new Date();
@@ -656,9 +712,10 @@ function getTimeframeBounds(tf) {
 }
 
 function filterByDateBounds(items, start, end) {
+  if (!start && !end) return items;
   return items.filter((item) => {
     const d = normalizeDateStr(item.date);
-    return d >= start && d <= end;
+    return (!start || d >= start) && (!end || d <= end);
   });
 }
 
@@ -1275,6 +1332,13 @@ function renderDashboard() {
         : hasMonthActivity
         ? `Month Balance: ${formatBDT(monthNet, { signed: true })}`
         : 'No activity logged today';
+  } else if (state.timeframe === 'all') {
+    $('#spendRatioText').textContent =
+      totalIncome > 0
+        ? `${ratioPct}% of total income spent`
+        : totalSpent > 0
+        ? 'No income logged yet'
+        : 'No activity logged yet';
   } else {
     $('#spendRatioText').textContent =
       totalIncome > 0
@@ -1541,7 +1605,8 @@ function buildTrendSeries() {
   const today = getTodayStr();
   const dailyTotals = {};
   state.expenses.forEach((e) => {
-    dailyTotals[e.date] = (dailyTotals[e.date] || 0) + (Number(e.amount) || 0);
+    const d = normalizeDateStr(e.date);
+    dailyTotals[d] = (dailyTotals[d] || 0) + (Number(e.amount) || 0);
   });
 
   const points = [];
@@ -1551,9 +1616,61 @@ function buildTrendSeries() {
       points.push({
         date: dateStr,
         label: offset === 0 ? 'Today' : formatShortDate(dateStr),
+        tooltipLabel: formatShortDate(dateStr),
         value: dailyTotals[dateStr] || 0,
         isFocus: state.timeframe === 'weekly' || offset === 0,
       });
+    }
+  } else if (state.timeframe === 'all') {
+    const sortedDates = Object.keys(dailyTotals).sort();
+    if (sortedDates.length === 0) return points;
+
+    const minDate = sortedDates[0];
+    const maxDate = sortedDates[sortedDates.length - 1];
+    const minMonth = minDate.slice(0, 7);
+    const maxMonth = maxDate.slice(0, 7);
+
+    if (minMonth !== maxMonth) {
+      const monthlyTotals = {};
+      sortedDates.forEach((d) => {
+        const m = d.slice(0, 7);
+        monthlyTotals[m] = (monthlyTotals[m] || 0) + dailyTotals[d];
+      });
+      const [startY, startM] = minMonth.split('-').map(Number);
+      const [endY, endM] = maxMonth.split('-').map(Number);
+      const spansMultipleYears = startY !== endY;
+      let y = startY;
+      let m = startM;
+      while (y < endY || (y === endY && m <= endM)) {
+        const key = `${y}-${String(m).padStart(2, '0')}`;
+        const dt = new Date(y, m - 1, 1);
+        const shortMonth = dt.toLocaleDateString('en-US', { month: 'short' });
+        const fullLabel = dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+        points.push({
+          date: key,
+          label: spansMultipleYears ? `${shortMonth} '${String(y).slice(-2)}` : shortMonth,
+          tooltipLabel: fullLabel,
+          value: monthlyTotals[key] || 0,
+          isFocus: true,
+        });
+        m += 1;
+        if (m > 12) {
+          m = 1;
+          y += 1;
+        }
+      }
+    } else {
+      const spanDays = diffDaysInclusive(minDate, maxDate);
+      for (let i = 0; i < spanDays; i++) {
+        const dateStr = shiftDateStr(minDate, i);
+        points.push({
+          date: dateStr,
+          label: formatShortDate(dateStr),
+          tooltipLabel: formatShortDate(dateStr),
+          value: dailyTotals[dateStr] || 0,
+          isFocus: true,
+        });
+      }
     }
   } else {
     const dayCount = Math.max(1, Number(today.slice(8, 10)) || 1);
@@ -1563,6 +1680,7 @@ function buildTrendSeries() {
       points.push({
         date: dateStr,
         label: String(d),
+        tooltipLabel: formatShortDate(dateStr),
         value: dailyTotals[dateStr] || 0,
         isFocus: true,
       });
@@ -1593,6 +1711,8 @@ function renderTrendChart() {
     $('#trendSelectedInfo').textContent = 'Today vs. last 7 days';
   } else if (state.timeframe === 'weekly') {
     $('#trendSelectedInfo').textContent = '7-day daily spending';
+  } else if (state.timeframe === 'all') {
+    $('#trendSelectedInfo').textContent = 'All-time spending trajectory';
   } else {
     $('#trendSelectedInfo').textContent = 'Month-to-date daily spikes';
   }
@@ -1627,11 +1747,11 @@ function renderTrendChart() {
       if (!elements || elements.length === 0) return;
       haptic('tap');
       const p = series[elements[0].index];
-      if (p) $('#trendSelectedInfo').textContent = `${formatShortDate(p.date)}: ${formatBDT(p.value)}`;
+      if (p) $('#trendSelectedInfo').textContent = `${p.tooltipLabel || formatShortDate(p.date)}: ${formatBDT(p.value)}`;
     };
     chart.options.plugins.tooltip.callbacks.title = (items) => {
       const p = series[items[0].dataIndex];
-      return p ? formatShortDate(p.date) : '';
+      return p ? p.tooltipLabel || formatShortDate(p.date) : '';
     };
     chart.update();
     return;
@@ -1669,7 +1789,7 @@ function renderTrendChart() {
         haptic('tap');
         const p = series[elements[0].index];
         if (p) {
-          $('#trendSelectedInfo').textContent = `${formatShortDate(p.date)}: ${formatBDT(p.value)}`;
+          $('#trendSelectedInfo').textContent = `${p.tooltipLabel || formatShortDate(p.date)}: ${formatBDT(p.value)}`;
         }
       },
       plugins: {
@@ -1682,7 +1802,7 @@ function renderTrendChart() {
           callbacks: {
             title: (items) => {
               const p = series[items[0].dataIndex];
-              return p ? formatShortDate(p.date) : '';
+              return p ? p.tooltipLabel || formatShortDate(p.date) : '';
             },
             label: (ctxItem) => formatBDT(ctxItem.raw),
           },

@@ -453,7 +453,7 @@ body.app-launching .view.active > *:nth-child(3) { animation-delay: 260ms; }
 /* Timeframe Bar */
 .timeframe-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
   padding: 3px;
   background: var(--surface-1);
