@@ -31,6 +31,7 @@ const STORAGE_KEYS = {
   CUSTOM_URL: 'et_api_url_v1',
   TARGET: 'et_target_v1',
   THEME: 'et_theme_v1',
+  UI_STYLE: 'et_ui_style_v1',
 };
 
 const TARGET_PRESETS = {
@@ -87,6 +88,7 @@ const state = {
   lastSync: null,
   lastSyncError: '',
   theme: 'dark', // 'dark' | 'light'
+  uiStyle: '3d', // '3d' | 'classic'
   timeframe: 'daily', // Opens on Daily Spending by default
   historyScope: 'all', // 'all' | 'monthly' | 'weekly' | 'daily'
   activeView: 'dashboard',
@@ -303,6 +305,13 @@ function loadFromStorage() {
     state.theme = savedTheme === 'light' ? 'light' : 'dark';
   } catch {
     state.theme = 'dark';
+  }
+
+  try {
+    const savedUiStyle = localStorage.getItem(STORAGE_KEYS.UI_STYLE);
+    state.uiStyle = savedUiStyle === 'classic' ? 'classic' : '3d';
+  } catch {
+    state.uiStyle = '3d';
   }
 
   try {
@@ -3183,6 +3192,13 @@ function bindEvents() {
     if (isConfigured()) syncWithBackend({ silent: true });
   });
 
+  $$('[data-ui-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('tap');
+      setUiStyle(btn.dataset.uiStyle);
+    });
+  });
+
   // Keyboard-Dismiss Done Buttons inside Modals
   $('#dismissKeyboardBtn').addEventListener('click', () => {
     if (document.activeElement) document.activeElement.blur();
@@ -3241,6 +3257,33 @@ function registerServiceWorker() {
   }
 }
 
+function applyUiStyle() {
+  const isClassic = state.uiStyle === 'classic';
+  document.body.classList.toggle('ui-classic', isClassic);
+  document.body.classList.toggle('ui-3d-promax', !isClassic);
+
+  const btn3d = $('#uiStyle3dBtn');
+  const btnClassic = $('#uiStyleClassicBtn');
+  if (btn3d) btn3d.classList.toggle('active', !isClassic);
+  if (btnClassic) btnClassic.classList.toggle('active', isClassic);
+
+  if (isClassic) {
+    const hero = $('#heroCard');
+    if (hero) hero.style.transform = '';
+  }
+}
+
+function setUiStyle(style) {
+  state.uiStyle = style === 'classic' ? 'classic' : '3d';
+  try {
+    localStorage.setItem(STORAGE_KEYS.UI_STYLE, state.uiStyle);
+  } catch {
+    // Ignore storage error
+  }
+  applyUiStyle();
+  showToast(state.uiStyle === 'classic' ? 'Reverted to Classic Flat UI' : '3D Minimal UI active');
+}
+
 function bind3DCardTilt() {
   const hero = $('#heroCard');
   if (!hero) return;
@@ -3250,6 +3293,7 @@ function bind3DCardTilt() {
     hero.style.setProperty('--glare-y', '12%');
   };
   const applyTilt = (clientX, clientY) => {
+    if (state.uiStyle !== '3d') return;
     const rect = hero.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const xPct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
@@ -3280,6 +3324,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadFromStorage();
   bindEvents();
   bind3DCardTilt();
+  applyUiStyle();
   applyTheme(false);
   renderAll();
   registerServiceWorker();

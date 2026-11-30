@@ -437,8 +437,8 @@ body.app-launching .view.active > *:nth-child(3) { animation-delay: 260ms; }
   flex-shrink: 0;
 }
 
-/* Timeframe Bar */
-.timeframe-bar {
+/* Top Primary Navigation Bar (Unobstructed by bottom-right host badges) */
+.top-nav {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
@@ -446,13 +446,26 @@ body.app-launching .view.active > *:nth-child(3) { animation-delay: 260ms; }
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
+  box-shadow: var(--pill-3d-shadow);
+  margin-bottom: 10px;
+}
+
+/* Timeframe Bar */
+.timeframe-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
   margin-bottom: 14px;
 }
 
 .tf-btn {
-  height: 40px;
+  height: 34px;
   border-radius: var(--radius-pill);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   transition: background 200ms var(--ease), color 200ms var(--ease), transform 120ms var(--ease);
@@ -1456,50 +1469,28 @@ body.theme-light .hero-metric-pill.spent strong {
   color: var(--muted);
 }
 
-/* Bottom Navigation Bar */
-.bottom-nav {
-  position: fixed;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: 460px;
-  height: calc(var(--nav-height) + var(--safe-bottom));
-  padding: 8px 12px calc(var(--safe-bottom) + 8px);
-  background: var(--nav-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-top: 1px solid var(--border);
-  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.25);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  z-index: 30;
-  transition: border-color 240ms var(--ease);
-}
-
+/* Top Navigation Tab Items + Centered Bottom Floating Add Pill */
 .nav-btn {
-  flex: 1;
-  min-width: 0;
-  height: 48px;
-  display: flex;
-  flex-direction: column;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  font-size: 11px;
+  gap: 6px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
-  transition: color 150ms var(--ease), transform 120ms var(--ease);
+  transition: color 150ms var(--ease), background 180ms var(--ease), transform 120ms var(--ease);
 }
 
 .nav-btn:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 
 .nav-btn.active {
-  color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--pill-3d-shadow);
 }
 
 .nav-icon-wrap {
@@ -1510,7 +1501,7 @@ body.theme-light .hero-metric-pill.spent strong {
 
 .nav-alert-dot {
   position: absolute;
-  top: -2px;
+  top: -3px;
   right: -5px;
   width: 7px;
   height: 7px;
@@ -1519,9 +1510,19 @@ body.theme-light .hero-metric-pill.spent strong {
   box-shadow: 0 0 8px var(--danger);
 }
 
+.bottom-fab-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 14px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 30;
+}
+
 .nav-add-btn {
-  height: 46px;
-  padding: 0 18px;
+  pointer-events: auto;
+  height: 50px;
+  padding: 0 24px;
   border-radius: var(--radius-pill);
   background: var(--ink);
   color: var(--bg);
@@ -2825,4 +2826,248 @@ body.theme-light.target-exceeded .bottom-nav {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+
+/* ==========================================================================
+   UI/UX PRO MAX — Spatial 3D Minimal System (GPU-Composited & Lightning Fast)
+   Includes instant 1-tap Classic Flat revert via body.ui-classic
+   ========================================================================== */
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.spatial-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(62% 45% at 15% 8%, rgba(99, 102, 241, 0.09) 0%, transparent 70%),
+    radial-gradient(55% 42% at 88% 82%, rgba(48, 209, 88, 0.06) 0%, transparent 72%);
+  transform: translateZ(0);
+}
+
+body.theme-light .spatial-bg {
+  background:
+    radial-gradient(62% 45% at 15% 8%, rgba(59, 130, 246, 0.07) 0%, transparent 70%),
+    radial-gradient(55% 42% at 88% 82%, rgba(16, 185, 129, 0.06) 0%, transparent 72%);
+}
+
+body.target-exceeded .spatial-bg {
+  background:
+    radial-gradient(68% 48% at 50% 6%, rgba(255, 59, 48, 0.16) 0%, transparent 72%),
+    radial-gradient(50% 40% at 85% 88%, rgba(255, 59, 48, 0.08) 0%, transparent 72%);
+}
+
+.app-shell {
+  position: relative;
+  z-index: 1;
+}
+
+body.ui-3d-promax .app-shell {
+  padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 40px);
+}
+
+/* Spatial Glass 3D Cards */
+body.ui-3d-promax .card-3d {
+  background: linear-gradient(155deg, rgba(26, 29, 38, 0.88) 0%, rgba(13, 15, 20, 0.94) 100%);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 22px 44px -14px rgba(0, 0, 0, 0.78),
+    0 4px 12px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+body.ui-3d-promax.theme-light .card-3d {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(244, 246, 251, 0.92) 100%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 20px 40px -14px rgba(15, 23, 42, 0.12),
+    0 4px 10px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+}
+
+/* Hero Spatial Card with Subtle Dot Micro-Texture & Edge Thickness */
+body.ui-3d-promax .hero-card {
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 28px 54px -14px rgba(0, 0, 0, 0.88),
+    0 3px 0 rgba(255, 255, 255, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.55);
+}
+
+body.ui-3d-promax.theme-light .hero-card {
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow:
+    0 24px 46px -14px rgba(15, 23, 42, 0.15),
+    0 3px 0 rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 0 rgba(15, 23, 42, 0.07);
+}
+
+body.ui-3d-promax .hero-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 16px 16px;
+  mask-image: linear-gradient(135deg, rgba(0, 0, 0, 0.6) 0%, transparent 65%);
+  -webkit-mask-image: linear-gradient(135deg, rgba(0, 0, 0, 0.6) 0%, transparent 65%);
+  pointer-events: none;
+}
+
+body.ui-3d-promax.theme-light .hero-card::after {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+}
+
+body.ui-3d-promax.target-exceeded .hero-card {
+  background: linear-gradient(155deg, rgba(46, 10, 14, 0.92) 0%, rgba(20, 4, 6, 0.96) 100%);
+  border-color: rgba(255, 59, 48, 0.55);
+}
+
+body.ui-3d-promax.theme-light.target-exceeded .hero-card {
+  background: linear-gradient(155deg, rgba(255, 240, 240, 0.96) 0%, rgba(255, 226, 226, 0.95) 100%);
+  border-color: rgba(255, 59, 48, 0.5);
+}
+
+/* Carved 3D Wells & Elevated Buttons */
+body.ui-3d-promax .hero-metric-pill {
+  background: rgba(5, 7, 11, 0.72);
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 3px 7px rgba(0, 0, 0, 0.7),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+body.ui-3d-promax.theme-light .hero-metric-pill {
+  background: rgba(238, 241, 247, 0.85);
+  border-color: rgba(15, 23, 42, 0.06);
+  box-shadow:
+    inset 0 2px 5px rgba(15, 23, 42, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+}
+
+body.ui-3d-promax .tx-row-wrap {
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+body.ui-3d-promax.theme-light .tx-row-wrap {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+body.ui-3d-promax .btn-primary,
+body.ui-3d-promax .tf-btn.active,
+body.ui-3d-promax .seg-btn.active {
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.35),
+    0 10px 20px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+body.ui-3d-promax .btn-primary:active,
+body.ui-3d-promax .tf-btn.active:active,
+body.ui-3d-promax .seg-btn.active:active {
+  transform: translateY(1.5px) scale(0.985);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.35),
+    0 4px 10px rgba(0, 0, 0, 0.26);
+}
+
+/* Top Nav & Centered Floating 3D Add Button */
+body.ui-3d-promax .top-nav {
+  background: rgba(16, 18, 24, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+body.ui-3d-promax.theme-light .top-nav {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 10px 24px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+body.ui-3d-promax.target-exceeded .top-nav {
+  background: rgba(28, 7, 9, 0.88);
+  border-color: rgba(255, 59, 48, 0.4);
+}
+
+body.ui-3d-promax.theme-light.target-exceeded .top-nav {
+  background: rgba(255, 242, 242, 0.92);
+  border-color: rgba(255, 59, 48, 0.4);
+}
+
+body.ui-3d-promax .nav-btn.active {
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.35),
+    0 8px 16px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+body.ui-3d-promax .nav-add-btn {
+  height: 50px;
+  padding: 0 24px;
+  box-shadow:
+    0 4px 0 rgba(0, 0, 0, 0.45),
+    0 16px 32px rgba(0, 0, 0, 0.65),
+    0 0 24px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+body.ui-3d-promax.theme-light .nav-add-btn {
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.32),
+    0 14px 28px rgba(15, 23, 42, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+body.ui-3d-promax .nav-add-btn:active {
+  transform: translateY(2px) scale(0.96);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.42),
+    0 6px 12px rgba(0, 0, 0, 0.28);
+}
+
+/* Classic Flat Instant Revert Override */
+body.ui-classic .spatial-bg {
+  display: none;
+}
+
+body.ui-classic .card-3d {
+  background: var(--surface-1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+body.ui-classic .hero-card {
+  background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+  transform: none !important;
+}
+
+body.ui-classic .hero-card::before,
+body.ui-classic .hero-card::after {
+  display: none;
+}
+
+body.ui-classic .hero-metric-pill,
+body.ui-classic .ratio-track,
+body.ui-classic .icon-pill-btn,
+body.ui-classic .icon-btn,
+body.ui-classic .timeframe-bar,
+body.ui-classic .tf-btn.active {
+  box-shadow: none;
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ledger-pwa-v6';
+const CACHE_NAME = 'ledger-pwa-v8';
 const CHART_CDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js';
 
 const APP_SHELL = [

@@ -17,7 +17,10 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="./app.js" defer></script>
 </head>
-<body class="app-launching">
+<body class="app-launching ui-3d-promax">
+  <!-- Ambient Spatial Layer (Pure CSS, Zero JS Cost) -->
+  <div class="spatial-bg" aria-hidden="true"></div>
+
   <!-- Subtle Short Launch Animation Veil (Non-blocking) -->
   <div class="launch-veil" id="launchVeil" aria-hidden="true">
     <div class="launch-emblem">
@@ -92,6 +95,36 @@
       </div>
       <span class="alert-banner-cta">Target</span>
     </button>
+
+    <!-- Primary Navigation Bar (Top-anchored so bottom-right badges never block tabs) -->
+    <nav class="top-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-btn active" data-nav="dashboard" aria-current="page" aria-label="Home">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
+        </svg>
+        <span>Home</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-nav="insights" aria-label="Insights and Targets">
+        <span class="nav-icon-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18" />
+            <path d="m19 9-5 5-4-4-3 3" />
+          </svg>
+          <span class="nav-alert-dot hidden" id="insightsAlertDot"></span>
+        </span>
+        <span>Insights</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-nav="history" aria-label="History">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l4 2" />
+        </svg>
+        <span>History</span>
+      </button>
+    </nav>
 
     <!-- Timeframe Selector (Home & Insights) -->
     <div class="timeframe-bar" id="timeframeBar" role="tablist" aria-label="Timeframe filter">
@@ -370,42 +403,15 @@
       </section>
     </main>
 
-    <!-- Fixed Bottom Navigation Bar (Home · + Add · Insights · History) -->
-    <nav class="bottom-nav" aria-label="Primary navigation">
-      <button type="button" class="nav-btn active" data-nav="dashboard" aria-current="page" aria-label="Home">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
-        </svg>
-        <span>Home</span>
-      </button>
-
+    <!-- Centered Bottom Floating + Add CTA (Leaves bottom-right clear of Netlify badge) -->
+    <div class="bottom-fab-wrap">
       <button type="button" class="nav-add-btn" id="openAddModalBtn" aria-label="Add transaction">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
-        <span>Add</span>
+        <span>Add Entry</span>
       </button>
-
-      <button type="button" class="nav-btn" data-nav="insights" aria-label="Insights and Targets">
-        <span class="nav-icon-wrap">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 3v18h18" />
-            <path d="m19 9-5 5-4-4-3 3" />
-          </svg>
-          <span class="nav-alert-dot hidden" id="insightsAlertDot"></span>
-        </span>
-        <span>Insights</span>
-      </button>
-
-      <button type="button" class="nav-btn" data-nav="history" aria-label="History">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M12 7v5l4 2" />
-        </svg>
-        <span>History</span>
-      </button>
-    </nav>
+    </div>
   </div>
 
   <!-- Quick Entry Bottom Sheet Modal (Keyboard-Safe Flex Architecture) -->
@@ -647,7 +653,7 @@
       <div class="sheet-drag-zone" id="settingsDragZone">
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="sheet-header">
-          <h2 id="settingsModalTitle" class="sheet-title">Google Sheets Sync</h2>
+          <h2 id="settingsModalTitle" class="sheet-title">Sync &amp; Appearance</h2>
           <div class="sheet-header-actions">
             <button type="button" class="mini-pill-action kb-done-btn" data-dismiss-kb>Done</button>
             <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
@@ -660,6 +666,14 @@
       </div>
 
       <div class="sheet-scroll-body settings-body">
+        <div class="field-group">
+          <label class="label-muted">UI STYLE (INSTANT REVERT)</label>
+          <div class="segmented entry-mode-toggle" role="group" aria-label="UI Style">
+            <button type="button" class="seg-btn active" id="uiStyle3dBtn" data-ui-style="3d">3D Minimal</button>
+            <button type="button" class="seg-btn" id="uiStyleClassicBtn" data-ui-style="classic">Classic Flat</button>
+          </div>
+        </div>
+
         <p class="card-subtitle">
           Paste your deployed Google Apps Script Web App URL below (or set <code>CONFIG.APPS_SCRIPT_URL</code> in <code>app.js</code>).
         </p>
