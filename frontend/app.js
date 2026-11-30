@@ -1218,26 +1218,27 @@ function renderDashboard() {
   const hasActivity = totalIncome > 0 || totalSpent > 0;
   const isSurplus = net >= 0;
 
-  $('#heroNetBalance').textContent = hasActivity ? formatBDT(net, { signed: true }) : formatBDT(0);
+  const heroAmtEl = $('#heroNetBalance');
+  heroAmtEl.textContent = hasActivity ? formatBDT(net, { signed: true }) : formatBDT(0);
+  heroAmtEl.classList.remove('surplus', 'deficit');
+  if (hasActivity) {
+    heroAmtEl.classList.add(isSurplus ? 'surplus' : 'deficit');
+  }
 
   const badge = $('#statusBadge');
   badge.classList.remove('surplus', 'deficit', 'neutral');
-  if (targetStatus.exceeded) {
-    badge.classList.add('deficit');
-    $('#statusSign').textContent = '!';
-    $('#statusLabel').textContent = 'OVER TARGET';
-  } else if (!hasActivity) {
+  if (!hasActivity) {
     badge.classList.add('neutral');
     $('#statusSign').textContent = '';
     $('#statusLabel').textContent = 'EVEN';
   } else if (isSurplus) {
     badge.classList.add('surplus');
     $('#statusSign').textContent = '+';
-    $('#statusLabel').textContent = 'SURPLUS';
+    $('#statusLabel').textContent = 'PLUS';
   } else {
     badge.classList.add('deficit');
     $('#statusSign').textContent = '−';
-    $('#statusLabel').textContent = 'DEFICIT';
+    $('#statusLabel').textContent = 'MINUS';
   }
 
   let ratioPct = 0;
@@ -1247,16 +1248,36 @@ function renderDashboard() {
     ratioPct = 100;
   }
   $('#spendRatioBar').style.width = `${ratioPct}%`;
-  $('#spendRatioText').textContent =
-    totalIncome > 0
-      ? `${ratioPct}% of income spent`
-      : totalSpent > 0
-      ? 'No income logged in period'
-      : 'No activity logged yet';
 
-  // Hero Inline Summary Pills
-  $('#heroQuickIncome').textContent = formatBDT(totalIncome);
-  $('#heroQuickSpent').textContent = formatBDT(totalSpent);
+  const monthPrefix = getTodayStr().slice(0, 7);
+  const monthInc = state.income
+    .filter((i) => i.date.startsWith(monthPrefix))
+    .reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const monthExp = state.expenses
+    .filter((e) => e.date.startsWith(monthPrefix))
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const monthNet = monthInc - monthExp;
+  const hasMonthActivity = monthInc > 0 || monthExp > 0;
+
+  if (state.timeframe === 'daily') {
+    $('#spendRatioText').textContent =
+      totalIncome > 0
+        ? `${ratioPct}% of today's income spent`
+        : hasMonthActivity
+        ? `Month Balance: ${formatBDT(monthNet, { signed: true })}`
+        : 'No activity logged today';
+  } else {
+    $('#spendRatioText').textContent =
+      totalIncome > 0
+        ? `${ratioPct}% of income spent`
+        : totalSpent > 0
+        ? 'No income logged in period'
+        : 'No activity logged yet';
+  }
+
+  // Hero Inline Summary Pills (Explicit + and −)
+  $('#heroQuickIncome').textContent = formatBDT(totalIncome, { signed: true });
+  $('#heroQuickSpent').textContent = `−${formatBDT(totalSpent)}`;
 
   // Compact Monthly Target Glance Card on Home
   $('#insightsAlertDot').classList.toggle('hidden', !targetStatus.exceeded);

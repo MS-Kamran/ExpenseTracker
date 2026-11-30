@@ -568,6 +568,22 @@ body.theme-light .hero-card::before {
   transition: color 240ms var(--ease);
 }
 
+.hero-amount.surplus {
+  color: var(--ok);
+}
+
+.hero-amount.deficit {
+  color: #FF6B63;
+}
+
+body.theme-light .hero-amount.surplus {
+  color: #15803D;
+}
+
+body.theme-light .hero-amount.deficit {
+  color: #D92D20;
+}
+
 .hero-inline-metrics {
   position: relative;
   display: grid;
@@ -594,6 +610,22 @@ body.theme-light .hero-card::before {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.hero-metric-pill.income strong {
+  color: var(--ok);
+}
+
+.hero-metric-pill.spent strong {
+  color: #FF8A80;
+}
+
+body.theme-light .hero-metric-pill.income strong {
+  color: #15803D;
+}
+
+body.theme-light .hero-metric-pill.spent strong {
+  color: #D92D20;
 }
 
 .ratio-track {
