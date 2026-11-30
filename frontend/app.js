@@ -1254,7 +1254,42 @@ function renderDashboard() {
       ? 'No income logged in period'
       : 'No activity logged yet';
 
-  // KPI Cards
+  // Hero Inline Summary Pills
+  $('#heroQuickIncome').textContent = formatBDT(totalIncome);
+  $('#heroQuickSpent').textContent = formatBDT(totalSpent);
+
+  // Compact Monthly Target Glance Card on Home
+  $('#insightsAlertDot').classList.toggle('hidden', !targetStatus.exceeded);
+  $('#dashTargetTitle').textContent = `${targetStatus.limitPct}% Expense · ${targetStatus.savingsGoalPct}% Savings`;
+  const dashBadge = $('#dashTargetBadge');
+  dashBadge.classList.remove('warn', 'exceeded', 'neutral');
+  if (!targetStatus.enabled) {
+    dashBadge.classList.add('neutral');
+    dashBadge.textContent = 'PAUSED';
+    $('#dashTargetFill').style.width = '0%';
+    $('#dashTargetSub').textContent = 'Target guard paused · Tap to open Insights';
+  } else if (!targetStatus.hasIncome) {
+    dashBadge.classList.add('neutral');
+    dashBadge.textContent = 'SETUP';
+    $('#dashTargetFill').style.width = '0%';
+    $('#dashTargetSub').textContent = 'Tap to configure split targets & analytics';
+  } else if (targetStatus.exceeded) {
+    dashBadge.classList.add('exceeded');
+    dashBadge.textContent = targetStatus.overallExceeded ? 'EXCEEDED' : 'CAT OVER';
+    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
+    $('#dashTargetSub').textContent = `Spent ${targetStatus.actualExpensePct.toFixed(1)}% of income · Tap for breakdown`;
+  } else if (targetStatus.nearLimit) {
+    dashBadge.classList.add('warn');
+    dashBadge.textContent = 'NEAR LIMIT';
+    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
+    $('#dashTargetSub').textContent = `${formatBDT(targetStatus.remainingBudget)} left in ${targetStatus.limitPct}% cap · Tap for Insights`;
+  } else {
+    dashBadge.textContent = 'ON TRACK';
+    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
+    $('#dashTargetSub').textContent = `${targetStatus.actualExpensePct.toFixed(1)}% spent · Tap for charts & targets`;
+  }
+
+  // KPI Cards (Insights View)
   $('#kpiIncome').textContent = formatBDT(totalIncome);
   $('#kpiIncomeCount').textContent = `${periodIncome.length} entr${periodIncome.length === 1 ? 'y' : 'ies'}`;
 
@@ -1785,7 +1820,7 @@ function bindTransactionRowEvents(container) {
 }
 
 function renderRecentList(stats) {
-  const combined = sortNewestFirst([...stats.periodExpenses, ...stats.periodIncome]).slice(0, 5);
+  const combined = sortNewestFirst([...stats.periodExpenses, ...stats.periodIncome]).slice(0, 4);
   const list = $('#recentTxList');
   const empty = $('#recentEmpty');
 
@@ -2622,7 +2657,9 @@ function deleteTransaction(id, type) {
 function switchView(viewName) {
   state.activeView = viewName;
   $('#viewDashboard').classList.toggle('active', viewName === 'dashboard');
+  $('#viewInsights').classList.toggle('active', viewName === 'insights');
   $('#viewHistory').classList.toggle('active', viewName === 'history');
+  $('#timeframeBar').classList.toggle('hidden', viewName === 'history');
   $$('.nav-btn').forEach((btn) => {
     const active = btn.dataset.nav === viewName;
     btn.classList.toggle('active', active);
@@ -2632,6 +2669,12 @@ function switchView(viewName) {
       btn.removeAttribute('aria-current');
     }
   });
+  if (viewName === 'insights') {
+    requestAnimationFrame(() => {
+      if (state.categoryChart) state.categoryChart.resize();
+      if (state.trendChart) state.trendChart.resize();
+    });
+  }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
@@ -2770,12 +2813,16 @@ function bindPullToRefresh() {
    -------------------------------------------------------------------------- */
 
 function bindEvents() {
-  // Bottom Nav
+  // Bottom Nav & Home Glance Card
   $$('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       haptic('tap');
       switchView(btn.dataset.nav);
     });
+  });
+  $('#dashTargetGlance').addEventListener('click', () => {
+    haptic('tap');
+    switchView('insights');
   });
   $('#seeAllHistoryBtn').addEventListener('click', () => {
     haptic('tap');
@@ -3173,12 +3220,53 @@ function registerServiceWorker() {
   }
 }
 
+function bind3DCardTilt() {
+  const hero = $('#heroCard');
+  if (!hero) return;
+  const resetTilt = () => {
+    hero.style.transform = '';
+    hero.style.setProperty('--glare-x', '22%');
+    hero.style.setProperty('--glare-y', '12%');
+  };
+  const applyTilt = (clientX, clientY) => {
+    const rect = hero.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const xPct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const yPct = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+    const rotY = (xPct - 0.5) * 4.4;
+    const rotX = (0.5 - yPct) * 3.8;
+    hero.style.transform = `perspective(900px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+    hero.style.setProperty('--glare-x', `${Math.round(xPct * 100)}%`);
+    hero.style.setProperty('--glare-y', `${Math.round(yPct * 100)}%`);
+  };
+
+  hero.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') applyTilt(e.clientX, e.clientY);
+  });
+  hero.addEventListener('pointerleave', resetTilt);
+  hero.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length === 1) applyTilt(e.touches[0].clientX, e.touches[0].clientY);
+    },
+    { passive: true }
+  );
+  hero.addEventListener('touchend', resetTilt, { passive: true });
+  hero.addEventListener('touchcancel', resetTilt, { passive: true });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   loadFromStorage();
   bindEvents();
+  bind3DCardTilt();
   applyTheme(false);
   renderAll();
   registerServiceWorker();
+  setTimeout(() => {
+    document.body.classList.remove('app-launching');
+    const veil = $('#launchVeil');
+    if (veil) veil.classList.add('hidden');
+  }, 560);
   if (isConfigured()) {
     syncWithBackend({ silent: true });
   }

@@ -17,7 +17,15 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous" defer></script>
   <script src="./app.js" defer></script>
 </head>
-<body>
+<body class="app-launching">
+  <!-- Subtle Short Launch Animation Veil (Non-blocking) -->
+  <div class="launch-veil" id="launchVeil" aria-hidden="true">
+    <div class="launch-emblem">
+      <span class="launch-mark">৳</span>
+      <span class="launch-word">LEDGER</span>
+    </div>
+  </div>
+
   <div class="app-shell">
     <!-- Pull-to-Refresh Indicator -->
     <div class="ptr-indicator" id="ptrIndicator" aria-hidden="true">
@@ -85,8 +93,8 @@
       <span class="alert-banner-cta">Target</span>
     </button>
 
-    <!-- Timeframe Selector -->
-    <div class="timeframe-bar" role="tablist" aria-label="Timeframe filter">
+    <!-- Timeframe Selector (Home & Insights) -->
+    <div class="timeframe-bar" id="timeframeBar" role="tablist" aria-label="Timeframe filter">
       <button type="button" class="tf-btn active" data-tf="daily" role="tab" aria-selected="true">Daily</button>
       <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">Weekly</button>
       <button type="button" class="tf-btn" data-tf="monthly" role="tab" aria-selected="false">Monthly</button>
@@ -94,10 +102,10 @@
 
     <!-- Main Views -->
     <main class="main-content">
-      <!-- DASHBOARD VIEW -->
-      <section id="viewDashboard" class="view active" aria-label="Dashboard">
-        <!-- Net Balance Hero Card -->
-        <article class="card hero-card">
+      <!-- HOME / CLEAN DASHBOARD VIEW -->
+      <section id="viewDashboard" class="view active" aria-label="Home Dashboard">
+        <!-- 3D Net Balance Hero Card -->
+        <article class="card card-3d hero-card" id="heroCard">
           <div class="hero-top">
             <div>
               <span class="label-muted" id="periodLabel">TODAY · NET BALANCE</span>
@@ -106,6 +114,17 @@
             <div class="status-badge neutral" id="statusBadge" aria-live="polite">
               <span id="statusSign"></span>
               <span id="statusLabel">EVEN</span>
+            </div>
+          </div>
+
+          <div class="hero-inline-metrics">
+            <div class="hero-metric-pill">
+              <span class="label-muted">INCOME</span>
+              <strong id="heroQuickIncome">৳0</strong>
+            </div>
+            <div class="hero-metric-pill">
+              <span class="label-muted">SPENT</span>
+              <strong id="heroQuickSpent">৳0</strong>
             </div>
           </div>
 
@@ -118,8 +137,47 @@
           </div>
         </article>
 
+        <!-- Compact Target & Insights Glance Card (Tap to open Insights) -->
+        <button type="button" class="card card-3d glance-card interactive-card" id="dashTargetGlance">
+          <div class="glance-top">
+            <div class="glance-left">
+              <span class="label-muted">MONTHLY TARGET</span>
+              <strong class="glance-title" id="dashTargetTitle">30% Expense · 70% Savings</strong>
+            </div>
+            <div class="glance-right">
+              <span class="target-state-badge" id="dashTargetBadge">ON TRACK</span>
+              <span class="glance-arrow" aria-hidden="true">›</span>
+            </div>
+          </div>
+          <div class="ratio-track glance-track" aria-hidden="true">
+            <div class="ratio-fill" id="dashTargetFill" style="width: 0%"></div>
+          </div>
+          <div class="glance-foot">
+            <span class="muted-small" id="dashTargetSub">Tap for analytics, charts &amp; custom split</span>
+          </div>
+        </button>
+
+        <!-- Recent Transactions Preview (Clean 4-item feed) -->
+        <article class="card card-3d">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Recent Activity</h2>
+              <p class="card-subtitle">Tap to inspect · Swipe left to delete</p>
+            </div>
+            <button type="button" class="text-link-btn" id="seeAllHistoryBtn">View All →</button>
+          </div>
+          <ul class="tx-list" id="recentTxList"></ul>
+          <div class="empty-state hidden" id="recentEmpty">
+            <p>No transactions recorded for this timeframe.</p>
+            <button type="button" class="btn-secondary empty-cta" id="emptyLogBtn">+ Log First Expense</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- INSIGHTS / TARGETS & ANALYTICS VIEW -->
+      <section id="viewInsights" class="view" aria-label="Insights and Targets">
         <!-- Monthly Expense & Savings Target Card -->
-        <article class="card target-card" id="targetTrackerCard">
+        <article class="card card-3d target-card" id="targetTrackerCard">
           <div class="card-head target-card-head">
             <div>
               <div class="target-title-row">
@@ -173,22 +231,22 @@
 
         <!-- 4 KPI Summary Cards -->
         <div class="kpi-grid">
-          <article class="card kpi-card interactive-card" data-kpi-action="income">
+          <article class="card card-3d kpi-card interactive-card" data-kpi-action="income">
             <span class="label-muted">TOTAL INCOME</span>
             <div class="kpi-value" id="kpiIncome">৳0</div>
             <span class="kpi-sub" id="kpiIncomeCount">0 entries</span>
           </article>
-          <article class="card kpi-card interactive-card" data-kpi-action="expense">
+          <article class="card card-3d kpi-card interactive-card" data-kpi-action="expense">
             <span class="label-muted">TOTAL SPENT</span>
             <div class="kpi-value" id="kpiSpent">৳0</div>
             <span class="kpi-sub" id="kpiSpentCount">0 entries</span>
           </article>
-          <article class="card kpi-card interactive-card" data-kpi-action="target">
+          <article class="card card-3d kpi-card interactive-card" data-kpi-action="target">
             <span class="label-muted">NET BALANCE</span>
             <div class="kpi-value" id="kpiNet">৳0</div>
             <span class="kpi-sub" id="kpiNetStatus">No activity</span>
           </article>
-          <article class="card kpi-card interactive-card" data-kpi-action="trend">
+          <article class="card card-3d kpi-card interactive-card" data-kpi-action="trend">
             <span class="label-muted">DAILY AVG SPEND</span>
             <div class="kpi-value" id="kpiDailyAvg">৳0</div>
             <span class="kpi-sub" id="kpiAvgBasis">Per active day</span>
@@ -196,7 +254,7 @@
         </div>
 
         <!-- Category Breakdown Chart Card -->
-        <article class="card chart-card">
+        <article class="card card-3d chart-card">
           <div class="card-head">
             <div>
               <h2 class="card-title">Category Breakdown</h2>
@@ -226,7 +284,7 @@
         </article>
 
         <!-- Spending Trend Chart Card -->
-        <article class="card chart-card" id="trendCard">
+        <article class="card card-3d chart-card" id="trendCard">
           <div class="card-head">
             <div>
               <h2 class="card-title">Spending Trend</h2>
@@ -243,22 +301,6 @@
           </div>
           <div class="empty-state hidden" id="trendEmpty">
             Add expenses to visualize spending spikes.
-          </div>
-        </article>
-
-        <!-- Recent Transactions Preview -->
-        <article class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Recent Activity</h2>
-              <p class="card-subtitle">Tap to inspect/repeat · Swipe left to delete</p>
-            </div>
-            <button type="button" class="text-link-btn" id="seeAllHistoryBtn">View All →</button>
-          </div>
-          <ul class="tx-list" id="recentTxList"></ul>
-          <div class="empty-state hidden" id="recentEmpty">
-            <p>No transactions recorded for this timeframe.</p>
-            <button type="button" class="btn-secondary empty-cta" id="emptyLogBtn">+ Log First Expense</button>
           </div>
         </article>
       </section>
@@ -328,20 +370,28 @@
       </section>
     </main>
 
-    <!-- Fixed Bottom Navigation Bar -->
+    <!-- Fixed Bottom Navigation Bar (Home · Insights · + Add · History) -->
     <nav class="bottom-nav" aria-label="Primary navigation">
-      <button type="button" class="nav-btn active" data-nav="dashboard" aria-current="page" aria-label="Dashboard">
+      <button type="button" class="nav-btn active" data-nav="dashboard" aria-current="page" aria-label="Home">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="9" rx="1.5" />
-          <rect x="14" y="3" width="7" height="5" rx="1.5" />
-          <rect x="14" y="12" width="7" height="9" rx="1.5" />
-          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+          <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
         </svg>
-        <span>Dashboard</span>
+        <span>Home</span>
+      </button>
+
+      <button type="button" class="nav-btn" data-nav="insights" aria-label="Insights and Targets">
+        <span class="nav-icon-wrap">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18" />
+            <path d="m19 9-5 5-4-4-3 3" />
+          </svg>
+          <span class="nav-alert-dot hidden" id="insightsAlertDot"></span>
+        </span>
+        <span>Insights</span>
       </button>
 
       <button type="button" class="nav-add-btn" id="openAddModalBtn" aria-label="Add transaction">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
         <span>Add</span>
