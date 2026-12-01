@@ -164,6 +164,7 @@ body.app-launching .timeframe-bar { animation-delay: 120ms; }
 body.app-launching .view.active > *:nth-child(1) { animation-delay: 150ms; }
 body.app-launching .view.active > *:nth-child(2) { animation-delay: 205ms; }
 body.app-launching .view.active > *:nth-child(3) { animation-delay: 260ms; }
+body.app-launching .view.active > *:nth-child(4) { animation-delay: 315ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .launch-veil { display: none !important; }
@@ -440,7 +441,7 @@ body.app-launching .view.active > *:nth-child(3) { animation-delay: 260ms; }
 /* Top Primary Navigation Bar (Unobstructed by bottom-right host badges) */
 .top-nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
   padding: 4px;
   background: var(--surface-1);
@@ -1329,11 +1330,13 @@ body.theme-light .hero-metric-pill.spent strong {
   border-radius: var(--radius-pill);
 }
 
-.history-scope-toggle {
+.history-scope-toggle,
+.history-type-toggle {
   grid-template-columns: repeat(4, 1fr);
 }
 
-.history-scope-toggle .seg-btn {
+.history-scope-toggle .seg-btn,
+.history-type-toggle .seg-btn {
   font-size: 12px;
   height: 36px;
 }
@@ -1341,6 +1344,10 @@ body.theme-light .hero-metric-pill.spent strong {
 .entry-mode-toggle {
   grid-template-columns: repeat(2, 1fr);
   margin-bottom: 12px;
+}
+
+.entry-mode-toggle.entry-mode-3 {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .seg-btn {
@@ -1472,14 +1479,16 @@ body.theme-light .hero-metric-pill.spent strong {
 /* Top Navigation Tab Items + Centered Bottom Floating Add Pill */
 .nav-btn {
   height: 40px;
+  padding: 0 4px;
   border-radius: var(--radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
   transition: color 150ms var(--ease), background 180ms var(--ease), transform 120ms var(--ease);
 }
 
@@ -3070,4 +3079,279 @@ body.ui-classic .icon-btn,
 body.ui-classic .timeframe-bar,
 body.ui-classic .tf-btn.active {
   box-shadow: none;
+}
+
+/* ==========================================================================
+   Savings Vault, Daily/Weekly 20% Red Card, Motivation Point & Savings Bar
+   ========================================================================== */
+
+.hero-ratio-track {
+  position: relative;
+  overflow: visible;
+}
+
+.hero-ratio-track .ratio-fill {
+  max-width: 100%;
+}
+
+.ratio-cap-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink);
+  opacity: 0.72;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Red Card Alert for Daily / Weekly > 20% Income Spent */
+.hero-card.spend-over-20,
+body.ui-3d-promax .hero-card.spend-over-20,
+body.ui-classic .hero-card.spend-over-20,
+.kpi-card.spend-over-20,
+body.ui-3d-promax .kpi-card.spend-over-20,
+body.ui-classic .kpi-card.spend-over-20 {
+  background: linear-gradient(160deg, rgba(66, 11, 15, 0.94) 0%, rgba(28, 5, 7, 0.98) 100%);
+  border-color: var(--danger-border);
+  box-shadow:
+    0 18px 38px rgba(255, 59, 48, 0.22),
+    inset 0 1px 0 rgba(255, 138, 128, 0.22);
+}
+
+body.theme-light .hero-card.spend-over-20,
+body.ui-3d-promax.theme-light .hero-card.spend-over-20,
+body.theme-light .kpi-card.spend-over-20,
+body.ui-3d-promax.theme-light .kpi-card.spend-over-20 {
+  background: linear-gradient(160deg, #FFF0F0 0%, #FFE2E2 100%);
+  border-color: rgba(255, 59, 48, 0.6);
+  box-shadow: 0 12px 26px rgba(217, 45, 32, 0.14);
+}
+
+.hero-card.spend-over-20 .hero-amount,
+.kpi-card.spend-over-20 .kpi-value {
+  color: #FF6B63;
+}
+
+body.theme-light .hero-card.spend-over-20 .hero-amount,
+body.theme-light .kpi-card.spend-over-20 .kpi-value {
+  color: #D92D20;
+}
+
+.hero-card.spend-over-20 .ratio-track {
+  background: rgba(255, 59, 48, 0.14);
+  border-color: rgba(255, 59, 48, 0.4);
+}
+
+.hero-card.spend-over-20 .ratio-fill,
+.ratio-fill.over-20 {
+  background: var(--danger);
+}
+
+.hero-card.spend-over-20 .muted-small,
+.kpi-card.spend-over-20 .kpi-sub {
+  color: #FFB4AE;
+}
+
+body.theme-light .hero-card.spend-over-20 .muted-small,
+body.theme-light .kpi-card.spend-over-20 .kpi-sub {
+  color: #B42318;
+}
+
+/* Motivation Point Card */
+.motivation-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+}
+
+.motivation-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.motivation-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.motivation-copy {
+  min-width: 0;
+}
+
+.motivation-line {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.motivation-badge {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.motivation-card.ok {
+  border-color: rgba(48, 209, 88, 0.35);
+}
+
+.motivation-card.ok .motivation-dot {
+  background: var(--ok);
+  box-shadow: 0 0 10px rgba(48, 209, 88, 0.55);
+}
+
+.motivation-card.ok .motivation-badge {
+  background: var(--ok-soft);
+  border-color: rgba(48, 209, 88, 0.35);
+  color: var(--ok);
+}
+
+.motivation-card.warn {
+  border-color: rgba(255, 159, 10, 0.42);
+}
+
+.motivation-card.warn .motivation-dot {
+  background: var(--warn);
+  box-shadow: 0 0 10px rgba(255, 159, 10, 0.5);
+}
+
+.motivation-card.warn .motivation-badge {
+  background: var(--warn-soft);
+  border-color: rgba(255, 159, 10, 0.45);
+  color: var(--warn);
+}
+
+.motivation-card.danger,
+body.ui-3d-promax .motivation-card.danger {
+  border-color: var(--danger-border);
+  background: linear-gradient(155deg, rgba(48, 10, 12, 0.92) 0%, rgba(20, 4, 6, 0.96) 100%);
+}
+
+body.theme-light .motivation-card.danger,
+body.ui-3d-promax.theme-light .motivation-card.danger {
+  background: linear-gradient(155deg, #FFF2F2 0%, #FFE6E6 100%);
+}
+
+.motivation-card.danger .motivation-dot {
+  background: var(--danger);
+  box-shadow: 0 0 10px rgba(255, 59, 48, 0.65);
+}
+
+.motivation-card.danger .motivation-badge {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #FFFFFF;
+}
+
+body.theme-light .motivation-card.ok .motivation-badge {
+  color: #15803D;
+}
+
+/* Monthly Savings 20% Floor Row inside Monthly Split Target */
+.monthly-savings-floor {
+  margin-top: 12px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.monthly-savings-floor.below-min {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+
+.monthly-savings-floor.below-min .target-alloc-kind {
+  background: var(--danger);
+  color: #FFFFFF;
+  border-color: var(--danger);
+}
+
+.monthly-savings-floor.below-min .target-alloc-meta {
+  color: var(--danger-bright);
+}
+
+body.theme-light .monthly-savings-floor.below-min .target-alloc-meta {
+  color: #C92A2A;
+}
+
+.savings-floor-track {
+  height: 8px;
+}
+
+/* Savings Vault View */
+.hero-amount.savings {
+  color: var(--ok);
+}
+
+body.theme-light .hero-amount.savings {
+  color: #15803D;
+}
+
+.savings-hero-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.savings-action-btn {
+  height: 42px;
+  font-size: 13px;
+  border-radius: var(--radius-pill);
+}
+
+.savings-filter-toggle {
+  margin-bottom: 12px;
+}
+
+.tx-badge-icon.savings-add {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: rgba(48, 209, 88, 0.4);
+}
+
+.tx-badge-icon.savings-withdraw {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(255, 159, 10, 0.4);
+}
+
+.tx-amount.savings-add {
+  color: var(--ok);
+}
+
+.tx-amount.savings-withdraw {
+  color: var(--warn);
+}
+
+body.theme-light .tx-badge-icon.savings-add,
+body.theme-light .tx-amount.savings-add {
+  color: #15803D;
+}
+
+body.theme-light .tx-badge-icon.savings-withdraw,
+body.theme-light .tx-amount.savings-withdraw {
+  color: #B45309;
 }

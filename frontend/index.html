@@ -116,6 +116,15 @@
         <span>Insights</span>
       </button>
 
+      <button type="button" class="nav-btn" data-nav="savings" aria-label="Savings Vault">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z" />
+          <path d="M2 9v1c0 1.1.9 2 2 2h1" />
+          <path d="M16 11h.01" />
+        </svg>
+        <span>Savings</span>
+      </button>
+
       <button type="button" class="nav-btn" data-nav="history" aria-label="History">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
@@ -162,8 +171,9 @@
             </div>
           </div>
 
-          <div class="ratio-track" aria-hidden="true">
+          <div class="ratio-track hero-ratio-track" aria-hidden="true">
             <div class="ratio-fill" id="spendRatioBar" style="width: 0%"></div>
+            <div class="ratio-cap-marker hidden" id="spendCapMarker" style="left: 20%"></div>
           </div>
           <div class="hero-foot">
             <span class="muted-small" id="spendRatioText">No activity logged yet</span>
@@ -190,6 +200,18 @@
             <span class="muted-small" id="dashTargetSub">Tap for analytics, charts &amp; custom split</span>
           </div>
         </button>
+
+        <!-- Motivation Point Card (Daily / Weekly / Monthly) -->
+        <article class="card card-3d motivation-card" id="dashMotivationCard" aria-live="polite">
+          <div class="motivation-left">
+            <span class="motivation-dot" id="motivationDot" aria-hidden="true"></span>
+            <div class="motivation-copy">
+              <span class="label-muted" id="motivationTag">TODAY'S FOCUS</span>
+              <strong class="motivation-line" id="motivationLine">Zero spent. Strong start.</strong>
+            </div>
+          </div>
+          <span class="motivation-badge" id="motivationBadge">SAVINGS</span>
+        </article>
 
         <!-- Recent Transactions Preview (Clean 4-item feed) -->
         <article class="card card-3d">
@@ -260,6 +282,20 @@
             Log monthly income or set a baseline to track your split.
           </div>
 
+          <div class="monthly-savings-floor" id="monthlySavingsFloor">
+            <div class="target-alloc-top">
+              <span class="target-alloc-name">
+                Monthly Savings Rate
+                <span class="target-alloc-kind savings" id="monthlySavingsFloorBadge">MIN 20%</span>
+              </span>
+              <span class="target-alloc-meta" id="monthlySavingsFloorMeta">0% / 20% min</span>
+            </div>
+            <div class="target-meter-track savings-floor-track">
+              <div class="target-meter-fill ok" id="monthlySavingsFloorFill" style="width: 0%"></div>
+              <div class="target-marker" style="left: 20%" title="20% Savings Minimum"></div>
+            </div>
+          </div>
+
           <div class="target-allocations-list" id="targetAllocationsList"></div>
         </article>
 
@@ -270,12 +306,12 @@
             <div class="kpi-value" id="kpiIncome">৳0</div>
             <span class="kpi-sub" id="kpiIncomeCount">0 entries</span>
           </article>
-          <article class="card card-3d kpi-card interactive-card" data-kpi-action="expense">
+          <article class="card card-3d kpi-card interactive-card" id="kpiSpentCard" data-kpi-action="expense">
             <span class="label-muted">TOTAL SPENT</span>
             <div class="kpi-value" id="kpiSpent">৳0</div>
             <span class="kpi-sub" id="kpiSpentCount">0 entries</span>
           </article>
-          <article class="card card-3d kpi-card interactive-card" data-kpi-action="target">
+          <article class="card card-3d kpi-card interactive-card" id="kpiNetCard" data-kpi-action="target">
             <span class="label-muted">NET BALANCE</span>
             <div class="kpi-value" id="kpiNet">৳0</div>
             <span class="kpi-sub" id="kpiNetStatus">No activity</span>
@@ -339,6 +375,82 @@
         </article>
       </section>
 
+      <!-- SAVINGS VAULT VIEW -->
+      <section id="viewSavings" class="view" aria-label="Savings Vault">
+        <article class="card card-3d savings-hero-card" id="savingsHeroCard">
+          <div class="hero-top">
+            <div>
+              <span class="label-muted">SAVINGS VAULT · SEPARATE SHEET</span>
+              <div class="hero-amount savings" id="savingsTotalBalance">৳0</div>
+            </div>
+            <div class="target-state-badge" id="savingsRateBadge">0% SAVED</div>
+          </div>
+
+          <div class="hero-inline-metrics">
+            <div class="hero-metric-pill income">
+              <span class="label-muted">THIS MONTH SAVED</span>
+              <strong id="savingsMonthNet">৳0</strong>
+            </div>
+            <div class="hero-metric-pill">
+              <span class="label-muted">TOTAL ADDED / USED</span>
+              <strong id="savingsTotalFlows">+৳0 / −৳0</strong>
+            </div>
+          </div>
+
+          <div class="savings-hero-actions">
+            <button type="button" class="btn-primary savings-action-btn" id="quickAddSavingsBtn">+ Add Savings</button>
+            <button type="button" class="btn-secondary savings-action-btn" id="quickWithdrawSavingsBtn">Use → Income</button>
+          </div>
+        </article>
+
+        <article class="card card-3d" id="savingsTargetCard">
+          <div class="card-head target-card-head">
+            <div>
+              <div class="target-title-row">
+                <h2 class="card-title">Monthly Savings Goal</h2>
+                <span class="target-state-badge" id="savingsGoalBadge">MIN 20%</span>
+              </div>
+              <p class="card-subtitle" id="savingsGoalSubtitle">Save at least 20% of monthly income to stay green</p>
+            </div>
+          </div>
+
+          <div class="target-meter-wrap">
+            <div class="target-meter-track">
+              <div class="target-meter-fill ok" id="savingsGoalFill" style="width: 0%"></div>
+              <div class="target-marker" style="left: 20%" title="20% Minimum Savings">
+                <span class="target-marker-label">20%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="target-foot" id="savingsGoalFoot">
+            <span>Add savings to deduct from income and grow your vault.</span>
+          </div>
+        </article>
+
+        <article class="card card-3d">
+          <div class="card-head history-list-head">
+            <div>
+              <h2 class="card-title">Savings Activity</h2>
+              <p class="card-subtitle">Deposits &amp; withdrawals · Hidden from All filter</p>
+            </div>
+            <span class="history-count-pill" id="savingsCountLabel">0 items</span>
+          </div>
+
+          <div class="segmented savings-filter-toggle" role="group" aria-label="Savings action filter">
+            <button type="button" class="seg-btn active" data-sav-filter="all">All</button>
+            <button type="button" class="seg-btn" data-sav-filter="deposit">Added</button>
+            <button type="button" class="seg-btn" data-sav-filter="withdraw">Withdrawn</button>
+          </div>
+
+          <ul class="tx-list" id="savingsTxList"></ul>
+          <div class="empty-state hidden" id="savingsEmpty">
+            <p>No savings entries yet. Move part of your income into Savings to track it separately.</p>
+            <button type="button" class="btn-secondary empty-cta" id="emptyAddSavingsBtn">+ Add First Savings</button>
+          </div>
+        </article>
+      </section>
+
       <!-- HISTORY VIEW -->
       <section id="viewHistory" class="view" aria-label="Transaction History">
         <article class="card history-controls">
@@ -350,10 +462,11 @@
             <button type="button" class="seg-btn" data-history-scope="daily">Today</button>
           </div>
 
-          <div class="segmented" role="group" aria-label="Transaction type filter">
+          <div class="segmented history-type-toggle" role="group" aria-label="Transaction type filter">
             <button type="button" class="seg-btn active" data-type-filter="all">All</button>
             <button type="button" class="seg-btn" data-type-filter="expense">Expenses</button>
             <button type="button" class="seg-btn" data-type-filter="income">Income</button>
+            <button type="button" class="seg-btn" data-type-filter="savings">Savings</button>
           </div>
 
           <div class="search-row">
@@ -379,15 +492,15 @@
 
           <div class="history-summary-strip hidden" id="historySummaryStrip">
             <div class="hist-sum-item">
-              <span class="label-muted">IN</span>
+              <span class="label-muted" id="historySumInLabel">IN</span>
               <strong id="historySumIncome">+৳0</strong>
             </div>
             <div class="hist-sum-item">
-              <span class="label-muted">OUT</span>
+              <span class="label-muted" id="historySumOutLabel">OUT</span>
               <strong id="historySumExpense">−৳0</strong>
             </div>
             <div class="hist-sum-item">
-              <span class="label-muted">NET</span>
+              <span class="label-muted" id="historySumNetLabel">NET</span>
               <strong id="historySumNet">৳0</strong>
             </div>
           </div>
@@ -435,10 +548,11 @@
 
       <form id="entryForm" class="sheet-form" novalidate>
         <div class="sheet-scroll-body" id="entryScrollBody">
-          <!-- Expense / Income Segmented Toggle -->
-          <div class="segmented entry-mode-toggle" role="tablist" aria-label="Entry type">
+          <!-- Expense / Income / Savings Segmented Toggle -->
+          <div class="segmented entry-mode-toggle entry-mode-3" role="tablist" aria-label="Entry type">
             <button type="button" class="seg-btn active" id="modeExpenseBtn" data-entry-mode="expense" role="tab" aria-selected="true">Expense</button>
-            <button type="button" class="seg-btn" id="modeIncomeBtn" data-entry-mode="income" role="tab" aria-selected="false">Salary / Income</button>
+            <button type="button" class="seg-btn" id="modeIncomeBtn" data-entry-mode="income" role="tab" aria-selected="false">Income</button>
+            <button type="button" class="seg-btn" id="modeSavingsBtn" data-entry-mode="savings" role="tab" aria-selected="false">Savings</button>
           </div>
 
           <!-- Amount Input -->
@@ -526,6 +640,31 @@
               <div class="field-group date-group">
                 <label for="incomeDateInput" class="label-muted">DATE</label>
                 <input type="date" id="incomeDateInput" class="text-input" required />
+              </div>
+            </div>
+          </div>
+
+          <!-- Savings Fields -->
+          <div id="savingsFields" class="hidden">
+            <div class="field-header">
+              <label class="label-muted">SAVINGS ACTION</label>
+              <span class="muted-tiny" id="savingsAvailableHint">Vault: ৳0</span>
+            </div>
+            <div class="segmented entry-mode-toggle" role="group" aria-label="Savings action">
+              <button type="button" class="seg-btn active" id="savDepositBtn" data-sav-action="deposit">Add to Savings</button>
+              <button type="button" class="seg-btn" id="savWithdrawBtn" data-sav-action="withdraw">Withdraw → Income</button>
+            </div>
+
+            <div class="entry-impact-pill hidden" id="entrySavingsImpact" aria-live="polite"></div>
+
+            <div class="two-col-fields">
+              <div class="field-group">
+                <label for="savingsNoteInput" class="label-muted">NOTE (OPTIONAL)</label>
+                <input type="text" id="savingsNoteInput" class="text-input" enterkeyhint="done" placeholder="Monthly save, Emergency..." maxlength="100" />
+              </div>
+              <div class="field-group date-group">
+                <label for="savingsDateInput" class="label-muted">DATE</label>
+                <input type="date" id="savingsDateInput" class="text-input" required />
               </div>
             </div>
           </div>

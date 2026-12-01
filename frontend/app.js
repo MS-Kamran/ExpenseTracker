@@ -23,6 +23,7 @@ const CONFIG = {
   DEFAULT_INCOME_SOURCES: ['Salary', 'Freelance', 'Bonus', 'Business', 'Other'],
   FALLBACK_EXPENSE_AMOUNTS: [50, 100, 200, 500, 1000],
   FALLBACK_INCOME_AMOUNTS: [5000, 10000, 25000, 50000],
+  FALLBACK_SAVINGS_AMOUNTS: [500, 1000, 2000, 5000, 10000],
 };
 
 const STORAGE_KEYS = {
@@ -83,6 +84,7 @@ const LIGHT_MONO_PALETTE = [
 const state = {
   expenses: [],
   income: [],
+  savings: [],
   customCategories: [],
   pendingOps: [],
   lastSync: null,
@@ -93,6 +95,8 @@ const state = {
   historyScope: 'all', // 'all' | 'monthly' | 'weekly' | 'daily'
   activeView: 'dashboard',
   entryMode: 'expense',
+  entrySavingsAction: 'deposit', // 'deposit' | 'withdraw'
+  savingsFilter: 'all', // 'all' | 'deposit' | 'withdraw'
   selectedCategory: 'Food',
   selectedSource: 'Salary',
   categoryChartType: 'doughnut',
@@ -167,12 +171,14 @@ function normalizeDateStr(raw) {
 
 function normalizeTransaction(item, forcedType = null) {
   if (!item || typeof item !== 'object') return null;
-  const type = forcedType || (item.type === 'income' ? 'income' : 'expense');
+  const rawType = forcedType || item.type;
+  const type = rawType === 'income' ? 'income' : rawType === 'savings' ? 'savings' : 'expense';
   const amount = Math.round((Number(item.amount) || 0) * 100) / 100;
   if (!(amount > 0)) return null;
 
+  const prefix = type === 'income' ? 'inc' : type === 'savings' ? 'sav' : 'exp';
   const base = {
-    id: String(item.id || generateId(type === 'income' ? 'inc' : 'exp')),
+    id: String(item.id || generateId(prefix)),
     timestamp: String(item.timestamp || new Date().toISOString()),
     date: normalizeDateStr(item.date),
     amount,
@@ -181,6 +187,10 @@ function normalizeTransaction(item, forcedType = null) {
 
   if (type === 'income') {
     base.source = String(item.source || 'Salary').trim() || 'Salary';
+  } else if (type === 'savings') {
+    const act = String(item.savingsAction || item.action || 'deposit').trim().toLowerCase();
+    base.savingsAction = act === 'withdraw' ? 'withdraw' : 'deposit';
+    base.note = String(item.note || item.itemNote || '').trim();
   } else {
     base.category = String(item.category || 'Other').trim() || 'Other';
     base.note = String(item.note || item.itemNote || '').trim();
@@ -286,6 +296,9 @@ function loadFromStorage() {
       state.income = Array.isArray(parsed.income)
         ? parsed.income.map((i) => normalizeTransaction(i, 'income')).filter(Boolean)
         : [];
+      state.savings = Array.isArray(parsed.savings)
+        ? parsed.savings.map((s) => normalizeTransaction(s, 'savings')).filter(Boolean)
+        : [];
       state.customCategories = Array.isArray(parsed.customCategories) ? parsed.customCategories : [];
       state.lastSync = parsed.lastSync || null;
     }
@@ -359,6 +372,7 @@ function saveCache() {
       JSON.stringify({
         expenses: state.expenses,
         income: state.income,
+        savings: state.savings,
         customCategories: state.customCategories,
         lastSync: state.lastSync,
       })
@@ -561,6 +575,9 @@ async function syncWithBackend({ silent = false } = {}) {
       state.income = Array.isArray(data.income)
         ? data.income.map((i) => normalizeTransaction(i, 'income')).filter(Boolean)
         : [];
+      if (Array.isArray(data.savings)) {
+        state.savings = data.savings.map((s) => normalizeTransaction(s, 'savings')).filter(Boolean);
+      }
       if (Array.isArray(data.categories)) {
         const defaultLower = new Set(CONFIG.DEFAULT_CATEGORIES.map((c) => c.toLowerCase()));
         const custom = data.categories.filter((c) => !defaultLower.has(String(c).toLowerCase()));
@@ -726,15 +743,57 @@ function sortNewestFirst(items) {
   });
 }
 
+function getSavingsSummary() {
+  let totalDeposits = 0;
+  let totalWithdrawals = 0;
+  state.savings.forEach((s) => {
+    const amt = Number(s.amount) || 0;
+    if (s.savingsAction === 'withdraw') totalWithdrawals += amt;
+    else totalDeposits += amt;
+  });
+  totalDeposits = Math.round(totalDeposits * 100) / 100;
+  totalWithdrawals = Math.round(totalWithdrawals * 100) / 100;
+  const balance = Math.round((totalDeposits - totalWithdrawals) * 100) / 100;
+  const allRawIncome = state.income.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  const totalAvailableIncome = Math.round((allRawIncome - totalDeposits + totalWithdrawals) * 100) / 100;
+  return {
+    totalDeposits,
+    totalWithdrawals,
+    balance,
+    totalAvailableIncome,
+  };
+}
+
 function computePeriodStats() {
   const bounds = getTimeframeBounds(state.timeframe);
   const periodExpenses = sortNewestFirst(filterByDateBounds(state.expenses, bounds.start, bounds.end));
   const periodIncome = sortNewestFirst(filterByDateBounds(state.income, bounds.start, bounds.end));
+  const periodSavings = sortNewestFirst(filterByDateBounds(state.savings, bounds.start, bounds.end));
 
-  const totalSpent = periodExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-  const totalIncome = periodIncome.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
-  const net = totalIncome - totalSpent;
+  const totalSpent = Math.round(periodExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0) * 100) / 100;
+  const rawIncome = Math.round(periodIncome.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) * 100) / 100;
+
+  let periodSavingsDeposits = 0;
+  let periodSavingsWithdrawals = 0;
+  periodSavings.forEach((s) => {
+    const amt = Number(s.amount) || 0;
+    if (s.savingsAction === 'withdraw') periodSavingsWithdrawals += amt;
+    else periodSavingsDeposits += amt;
+  });
+  periodSavingsDeposits = Math.round(periodSavingsDeposits * 100) / 100;
+  periodSavingsWithdrawals = Math.round(periodSavingsWithdrawals * 100) / 100;
+
+  // Adding savings deducts from income; withdrawing savings adds back to income
+  const totalIncome = Math.round((rawIncome - periodSavingsDeposits + periodSavingsWithdrawals) * 100) / 100;
+  const net = Math.round((totalIncome - totalSpent) * 100) / 100;
   const dailyAvg = totalSpent / bounds.avgDivisor;
+
+  const isDailyOrWeekly = state.timeframe === 'daily' || state.timeframe === 'weekly';
+  const cap20 = Math.max(0, Math.round(totalIncome * 0.2 * 100) / 100);
+  const spendPct = totalIncome > 0 ? (totalSpent / totalIncome) * 100 : totalSpent > 0 ? 100 : 0;
+  const isOver20 = Boolean(isDailyOrWeekly && totalSpent > 0 && totalSpent > cap20 + 0.005);
+  const isNear20 = Boolean(isDailyOrWeekly && !isOver20 && totalSpent > 0 && cap20 > 0 && totalSpent >= cap20 * 0.85);
+  const cap20Left = Math.max(0, Math.round((cap20 - totalSpent) * 100) / 100);
 
   const byCategoryMap = {};
   periodExpenses.forEach((e) => {
@@ -754,11 +813,22 @@ function computePeriodStats() {
     bounds,
     periodExpenses,
     periodIncome,
+    rawIncome,
+    periodSavingsDeposits,
+    periodSavingsWithdrawals,
     totalSpent,
     totalIncome,
     net,
     dailyAvg,
     categoriesRanked,
+    spendCap20: {
+      active: isDailyOrWeekly,
+      cap: cap20,
+      left: cap20Left,
+      pct: spendPct,
+      isOver20,
+      isNear20,
+    },
   };
 }
 
@@ -773,10 +843,19 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
 
   const monthExpenses = state.expenses.filter((e) => e.date.startsWith(monthPrefix));
   const monthIncomeList = state.income.filter((i) => i.date.startsWith(monthPrefix));
+  const monthSavingsList = state.savings.filter((s) => s.date.startsWith(monthPrefix));
 
   const extraAmt = Number(extraExpenseAmount) || 0;
   const monthSpent = monthExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0) + extraAmt;
   const loggedIncome = monthIncomeList.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  let monthSavingsDeposits = 0;
+  let monthSavingsWithdrawals = 0;
+  monthSavingsList.forEach((s) => {
+    const amt = Number(s.amount) || 0;
+    if (s.savingsAction === 'withdraw') monthSavingsWithdrawals += amt;
+    else monthSavingsDeposits += amt;
+  });
+  const monthNetSavings = Math.round((monthSavingsDeposits - monthSavingsWithdrawals) * 100) / 100;
   const todaySpent =
     state.expenses
       .filter((e) => e.date === today)
@@ -822,7 +901,8 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
       targetSavingsAmount: 0,
       actualExpensePct: 0,
       actualSavingsPct: 0,
-      actualSavingsAmount: -monthSpent,
+      actualSavingsAmount: monthNetSavings,
+      savingsBelow20: false,
       overAmount: 0,
       remainingBudget: 0,
       dailyCap: 0,
@@ -832,7 +912,7 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
       overBuckets: [],
       buckets: allocs.map((a) => ({
         ...a,
-        spent: a.kind === 'savings' ? 0 : byCatMonth[a.name.toLowerCase()] || 0,
+        spent: a.kind === 'savings' ? monthNetSavings : byCatMonth[a.name.toLowerCase()] || 0,
         cap: 0,
         actualPct: 0,
         over: false,
@@ -845,8 +925,9 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
   const allowedExpense = effectiveIncome * (limitPct / 100);
   const targetSavingsAmount = effectiveIncome * (savingsGoalPct / 100);
   const actualExpensePct = (monthSpent / effectiveIncome) * 100;
-  const actualSavingsPct = ((effectiveIncome - monthSpent) / effectiveIncome) * 100;
-  const actualSavingsAmount = effectiveIncome - monthSpent;
+  const actualSavingsAmount = monthNetSavings;
+  const actualSavingsPct = (actualSavingsAmount / effectiveIncome) * 100;
+  const savingsBelow20 = actualSavingsPct < 20 - 0.01;
   const remainingBudget = allowedExpense - monthSpent;
   const overAmount = Math.max(0, monthSpent - allowedExpense);
   const dailyCap = allowedExpense / daysInMonth;
@@ -856,14 +937,15 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
     const cap = effectiveIncome * ((Number(a.pct) || 0) / 100);
     if (a.kind === 'savings') {
       const savedRatioPct = actualSavingsPct;
-      const underSavings = state.target.enabled && actualExpensePct > limitPct + 0.01;
+      const underMin20 = Boolean(savingsBelow20);
+      const underGoal = Boolean(!underMin20 && savedRatioPct < a.pct - 0.01);
       return {
         ...a,
         spent: actualSavingsAmount,
         cap,
         actualPct: savedRatioPct,
-        over: underSavings,
-        near: false,
+        over: underMin20,
+        near: underGoal,
       };
     }
     const catKey = a.name.trim().toLowerCase();
@@ -904,6 +986,7 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
     actualExpensePct,
     actualSavingsPct,
     actualSavingsAmount,
+    savingsBelow20,
     overAmount,
     remainingBudget,
     dailyCap,
@@ -959,6 +1042,7 @@ function renderTargetTrackerCard(targetStatus) {
     actualExpensePct,
     actualSavingsPct,
     actualSavingsAmount,
+    savingsBelow20,
     overAmount,
     remainingBudget,
     dailyCap,
@@ -982,6 +1066,32 @@ function renderTargetTrackerCard(targetStatus) {
   badge.classList.remove('warn', 'exceeded', 'neutral');
   fill.classList.remove('ok', 'warn', 'exceeded');
 
+  const floorEl = $('#monthlySavingsFloor');
+  const floorFill = $('#monthlySavingsFloorFill');
+  const floorBadge = $('#monthlySavingsFloorBadge');
+  const floorMeta = $('#monthlySavingsFloorMeta');
+  if (floorEl && floorFill && floorBadge && floorMeta) {
+    floorEl.classList.remove('below-min');
+    floorFill.classList.remove('ok', 'warn', 'exceeded');
+    floorBadge.classList.remove('exceeded');
+    if (!hasIncome) {
+      floorFill.style.width = '0%';
+      floorBadge.textContent = 'MIN 20%';
+      floorMeta.textContent = actualSavingsAmount > 0 ? `${formatBDT(actualSavingsAmount)} saved` : '0% / 20% min';
+    } else if (savingsBelow20) {
+      floorEl.classList.add('below-min');
+      floorFill.classList.add('exceeded');
+      floorFill.style.width = `${Math.max(8, Math.min(100, actualSavingsPct))}%`;
+      floorBadge.textContent = 'BELOW 20%';
+      floorMeta.textContent = `${Math.max(0, actualSavingsPct).toFixed(1)}% (${formatBDT(actualSavingsAmount)}) · Need 20%`;
+    } else {
+      floorFill.classList.add('ok');
+      floorFill.style.width = `${Math.min(100, Math.max(0, actualSavingsPct))}%`;
+      floorBadge.textContent = '20%+ MET';
+      floorMeta.textContent = `${actualSavingsPct.toFixed(1)}% (${formatBDT(actualSavingsAmount)})`;
+    }
+  }
+
   if (!enabled) {
     badge.classList.add('neutral');
     badge.textContent = 'PAUSED';
@@ -990,8 +1100,8 @@ function renderTargetTrackerCard(targetStatus) {
     $('#targetSpentAmt').textContent = formatBDT(monthSpent);
     $('#targetLimitPct').textContent = `${limitPct}%`;
     $('#targetLimitAmt').textContent = hasIncome ? formatBDT(allowedExpense) : 'No income';
-    $('#targetSavingsPct').textContent = `${savingsGoalPct}%`;
-    $('#targetSavingsAmt').textContent = hasIncome ? formatBDT(actualSavingsAmount) : '—';
+    $('#targetSavingsPct').textContent = hasIncome ? `${Math.max(-999, actualSavingsPct).toFixed(1)}%` : `${savingsGoalPct}%`;
+    $('#targetSavingsAmt').textContent = formatBDT(actualSavingsAmount);
     $('#targetDailyPace').textContent = 'Enable Red Alert Target Guard to monitor monthly limits.';
     allocListEl.innerHTML = '';
     return;
@@ -1006,7 +1116,7 @@ function renderTargetTrackerCard(targetStatus) {
     $('#targetLimitPct').textContent = `${limitPct}%`;
     $('#targetLimitAmt').textContent = 'Set/Log Income';
     $('#targetSavingsPct').textContent = `${savingsGoalPct}%`;
-    $('#targetSavingsAmt').textContent = '—';
+    $('#targetSavingsAmt').textContent = actualSavingsAmount !== 0 ? formatBDT(actualSavingsAmount) : '—';
     $('#targetDailyPace').innerHTML = `<span>Log monthly income or tap <strong>${limitPct} / ${savingsGoalPct}%</strong> to set a baseline.</span>`;
     allocListEl.innerHTML = buckets
       .map((b) => {
@@ -1015,7 +1125,7 @@ function renderTargetTrackerCard(targetStatus) {
           <div class="target-alloc-row">
             <div class="target-alloc-top">
               <span class="target-alloc-name">${escapeHtml(b.name)} <span class="target-alloc-kind ${isSav ? 'savings' : ''}">${isSav ? 'Save' : 'Cap'} ${b.pct}%</span></span>
-              <span class="target-alloc-meta">${isSav ? 'Goal' : formatBDT(b.spent)}</span>
+              <span class="target-alloc-meta">${isSav ? formatBDT(b.spent) : formatBDT(b.spent)}</span>
             </div>
           </div>
         `;
@@ -1068,18 +1178,28 @@ function renderTargetTrackerCard(targetStatus) {
   allocListEl.innerHTML = buckets
     .map((b) => {
       const isSav = b.kind === 'savings';
-      const fillRatio = b.pct > 0 ? Math.min(100, Math.max(0, (b.actualPct / b.pct) * 100)) : 0;
+      const rawFillRatio = b.pct > 0 ? Math.min(100, Math.max(0, (b.actualPct / b.pct) * 100)) : 0;
+      const fillRatio = isSav && b.over ? Math.max(8, rawFillRatio) : rawFillRatio;
       const stateClass = isSav
         ? b.over
           ? 'exceeded'
+          : b.near
+          ? 'warn'
           : 'ok'
         : b.over
         ? 'exceeded'
         : b.near
         ? 'warn'
         : 'ok';
+      const kindTag = isSav
+        ? b.over
+          ? '<20% MIN'
+          : 'Save'
+        : b.over
+        ? 'OVER'
+        : 'Exp';
       const statusLabel = isSav
-        ? `${Math.max(0, b.actualPct).toFixed(1)}% / ${b.pct}%`
+        ? `${Math.max(0, b.actualPct).toFixed(1)}% / ${b.pct}% · ${formatBDT(b.spent)}`
         : `${b.actualPct.toFixed(1)}% / ${b.pct}% · ${formatBDT(b.spent)} / ${formatBDT(b.cap)}`;
 
       return `
@@ -1087,7 +1207,7 @@ function renderTargetTrackerCard(targetStatus) {
           <div class="target-alloc-top">
             <span class="target-alloc-name">
               ${escapeHtml(b.name)}
-              <span class="target-alloc-kind ${isSav ? 'savings' : ''}">${b.over ? 'OVER' : isSav ? 'Save' : 'Exp'}</span>
+              <span class="target-alloc-kind ${isSav ? 'savings' : ''}">${kindTag}</span>
             </span>
             <span class="target-alloc-meta">${statusLabel}</span>
           </div>
@@ -1105,7 +1225,7 @@ function renderTargetTrackerCard(targetStatus) {
    -------------------------------------------------------------------------- */
 
 function getFrequentAmounts(mode, categoryOrSource, prefix = '') {
-  const list = mode === 'income' ? state.income : state.expenses;
+  const list = mode === 'income' ? state.income : mode === 'savings' ? state.savings : state.expenses;
   const cleanPrefix = String(prefix || '').trim();
   const map = new Map();
 
@@ -1122,9 +1242,13 @@ function getFrequentAmounts(mode, categoryOrSource, prefix = '') {
         ? tx.category === categoryOrSource
           ? 2.2
           : 0
-        : tx.source === categoryOrSource
+        : mode === 'income'
+        ? tx.source === categoryOrSource
           ? 2.2
-          : 0;
+          : 0
+        : tx.savingsAction === state.entrySavingsAction
+        ? 2.2
+        : 0;
     entry.score += 3 + recencyWeight + contextBoost;
     map.set(key, entry);
   });
@@ -1138,7 +1262,12 @@ function getFrequentAmounts(mode, categoryOrSource, prefix = '') {
     }
   }
 
-  const fallbacks = mode === 'income' ? CONFIG.FALLBACK_INCOME_AMOUNTS : CONFIG.FALLBACK_EXPENSE_AMOUNTS;
+  const fallbacks =
+    mode === 'income'
+      ? CONFIG.FALLBACK_INCOME_AMOUNTS
+      : mode === 'savings'
+      ? CONFIG.FALLBACK_SAVINGS_AMOUNTS
+      : CONFIG.FALLBACK_EXPENSE_AMOUNTS;
   const existingSet = new Set(candidates.map((c) => c.amount));
   const merged = [...candidates];
   fallbacks.forEach((amt) => {
@@ -1229,7 +1358,52 @@ function updateAmountBoxControls() {
   $('#clearAmountBtn').classList.toggle('hidden', !hasVal);
 }
 
+function renderEntrySavingsImpact() {
+  const pill = $('#entrySavingsImpact');
+  const hint = $('#savingsAvailableHint');
+  if (!pill) return;
+
+  const { balance, totalAvailableIncome } = getSavingsSummary();
+  const editSavOffset =
+    state.editingTx && state.editingTx.type === 'savings'
+      ? state.editingTx.savingsAction === 'withdraw'
+        ? Number(state.editingTx.originalAmount || 0)
+        : -Number(state.editingTx.originalAmount || 0)
+      : 0;
+  const effectiveVault = Math.max(0, Math.round((balance + editSavOffset) * 100) / 100);
+  if (hint) hint.textContent = `Vault: ${formatBDT(effectiveVault)}`;
+
+  if (state.entryMode !== 'savings') {
+    pill.classList.add('hidden');
+    return;
+  }
+
+  const typedAmt = Math.max(0, Number($('#amountInput').value) || 0);
+  if (typedAmt <= 0) {
+    pill.classList.add('hidden');
+    return;
+  }
+
+  pill.classList.remove('hidden', 'ok', 'warn', 'exceeded');
+  if (state.entrySavingsAction === 'withdraw') {
+    const afterVault = Math.round((effectiveVault - typedAmt) * 100) / 100;
+    if (afterVault < 0) {
+      pill.classList.add('exceeded');
+      pill.textContent = `⚠ Exceeds Savings Vault (${formatBDT(effectiveVault)} available)`;
+    } else {
+      pill.classList.add('warn');
+      pill.textContent = `Adds +${formatBDT(typedAmt)} to Income · Vault left: ${formatBDT(afterVault)}`;
+    }
+  } else {
+    const afterVault = Math.round((effectiveVault + typedAmt) * 100) / 100;
+    const afterIncome = Math.round((totalAvailableIncome - typedAmt) * 100) / 100;
+    pill.classList.add('ok');
+    pill.textContent = `Deducts ${formatBDT(typedAmt)} from Income (${formatBDT(afterIncome)} left) · Vault: ${formatBDT(afterVault)}`;
+  }
+}
+
 function renderEntryTargetImpact() {
+  renderEntrySavingsImpact();
   const pill = $('#entryTargetImpact');
   if (state.entryMode !== 'expense' || !state.target.enabled) {
     pill.classList.add('hidden');
@@ -1267,8 +1441,81 @@ function renderEntryTargetImpact() {
 }
 
 /* --------------------------------------------------------------------------
-   Rendering: Dashboard KPIs, Charts, Breakdown, Lists
+   Rendering: Dashboard KPIs, Motivation, Charts, Breakdown, Lists
    -------------------------------------------------------------------------- */
+
+function computeMotivation(stats, targetStatus) {
+  const { totalIncome, totalSpent, net, spendCap20 } = stats;
+
+  if (state.timeframe === 'daily') {
+    if (totalSpent === 0 && totalIncome <= 0) {
+      return { tag: "TODAY'S FOCUS", line: 'Fresh day. Guard savings.', badge: 'READY', tone: 'neutral' };
+    }
+    if (totalSpent === 0 && totalIncome > 0) {
+      return { tag: "TODAY'S FOCUS", line: 'Zero spent. Pure savings.', badge: 'ELITE', tone: 'ok' };
+    }
+    if (spendCap20.isOver20) {
+      return { tag: "TODAY'S FOCUS", line: 'Today target exceeded. Reset.', badge: 'OVER 20%', tone: 'danger' };
+    }
+    if (spendCap20.isNear20) {
+      return { tag: "TODAY'S FOCUS", line: 'Almost capped. Pause spending.', badge: 'CAREFUL', tone: 'warn' };
+    }
+    if (spendCap20.pct <= 10) {
+      return { tag: "TODAY'S FOCUS", line: 'Best way of living.', badge: 'PERFECT', tone: 'ok' };
+    }
+    return { tag: "TODAY'S FOCUS", line: 'Doing great. Spending perfect.', badge: 'ON TRACK', tone: 'ok' };
+  }
+
+  if (state.timeframe === 'weekly') {
+    if (totalSpent === 0 && totalIncome <= 0) {
+      return { tag: 'WEEKLY FOCUS', line: 'Clean week. Stay sharp.', badge: 'READY', tone: 'neutral' };
+    }
+    if (totalSpent === 0 && totalIncome > 0) {
+      return { tag: 'WEEKLY FOCUS', line: 'Zero week spend. Incredible!', badge: 'ELITE', tone: 'ok' };
+    }
+    if (spendCap20.isOver20) {
+      return { tag: 'WEEKLY FOCUS', line: 'Keep trying. Win tomorrow.', badge: 'OVER 20%', tone: 'danger' };
+    }
+    if (spendCap20.isNear20) {
+      return { tag: 'WEEKLY FOCUS', line: 'Near cap. Slow spending.', badge: 'WATCH', tone: 'warn' };
+    }
+    if (spendCap20.pct <= 10) {
+      return { tag: 'WEEKLY FOCUS', line: 'Disciplined week. Wealth growing.', badge: 'STRONG', tone: 'ok' };
+    }
+    return { tag: 'WEEKLY FOCUS', line: 'Smart week. Saving strong.', badge: 'ON TRACK', tone: 'ok' };
+  }
+
+  if (state.timeframe === 'monthly') {
+    if (!targetStatus.hasIncome) {
+      return { tag: 'MONTHLY FOCUS', line: 'New month. Build wealth.', badge: 'READY', tone: 'neutral' };
+    }
+    if (targetStatus.overallExceeded) {
+      return { tag: 'MONTHLY FOCUS', line: 'Target exceeded. Refocus now.', badge: 'OVER CAP', tone: 'danger' };
+    }
+    if (targetStatus.savingsBelow20) {
+      return { tag: 'MONTHLY FOCUS', line: 'Save 20%+ to win.', badge: 'LOW SAVE', tone: 'danger' };
+    }
+    if (targetStatus.nearLimit) {
+      return { tag: 'MONTHLY FOCUS', line: 'Watch pace. Protect savings.', badge: 'NEAR CAP', tone: 'warn' };
+    }
+    if (targetStatus.actualSavingsPct >= 50) {
+      return { tag: 'MONTHLY FOCUS', line: 'Best way of living.', badge: 'ELITE', tone: 'ok' };
+    }
+    return { tag: 'MONTHLY FOCUS', line: 'Golden balance. Keep stacking.', badge: 'ON TRACK', tone: 'ok' };
+  }
+
+  // All Time
+  if (totalIncome === 0 && totalSpent === 0) {
+    return { tag: 'ALL-TIME FOCUS', line: 'Every taka builds freedom.', badge: 'START', tone: 'neutral' };
+  }
+  if (net < 0) {
+    return { tag: 'ALL-TIME FOCUS', line: 'Spend less. Rebuild momentum.', badge: 'DEFICIT', tone: 'danger' };
+  }
+  if (getSavingsSummary().balance > 0) {
+    return { tag: 'ALL-TIME FOCUS', line: 'Consistent habits build freedom.', badge: 'GROWING', tone: 'ok' };
+  }
+  return { tag: 'ALL-TIME FOCUS', line: 'Start saving 20% today.', badge: 'SAVE', tone: 'warn' };
+}
 
 function renderDashboard() {
   const stats = computePeriodStats();
@@ -1276,24 +1523,34 @@ function renderDashboard() {
   applyTargetAlertTheme(targetStatus);
   renderTargetTrackerCard(targetStatus);
 
-  const { bounds, totalIncome, totalSpent, net, dailyAvg, periodExpenses, periodIncome } = stats;
+  const { bounds, totalIncome, totalSpent, net, dailyAvg, periodExpenses, periodIncome, spendCap20 } = stats;
+  const isOver20Card = Boolean(spendCap20.active && spendCap20.isOver20);
 
   $('#periodLabel').textContent = `${bounds.label} · NET BALANCE`;
   $('#periodDateRange').textContent = bounds.rangeText;
 
-  const hasActivity = totalIncome > 0 || totalSpent > 0;
+  const heroCard = $('#heroCard');
+  heroCard.classList.toggle('spend-over-20', isOver20Card);
+
+  const hasActivity = totalIncome !== 0 || totalSpent > 0;
   const isSurplus = net >= 0;
 
   const heroAmtEl = $('#heroNetBalance');
   heroAmtEl.textContent = hasActivity ? formatBDT(net, { signed: true }) : formatBDT(0);
   heroAmtEl.classList.remove('surplus', 'deficit');
-  if (hasActivity) {
+  if (isOver20Card) {
+    heroAmtEl.classList.add('deficit');
+  } else if (hasActivity) {
     heroAmtEl.classList.add(isSurplus ? 'surplus' : 'deficit');
   }
 
   const badge = $('#statusBadge');
   badge.classList.remove('surplus', 'deficit', 'neutral');
-  if (!hasActivity) {
+  if (isOver20Card) {
+    badge.classList.add('deficit');
+    $('#statusSign').textContent = '!';
+    $('#statusLabel').textContent = 'OVER 20%';
+  } else if (!hasActivity) {
     badge.classList.add('neutral');
     $('#statusSign').textContent = '';
     $('#statusLabel').textContent = 'EVEN';
@@ -1313,36 +1570,58 @@ function renderDashboard() {
   } else if (totalSpent > 0) {
     ratioPct = 100;
   }
-  $('#spendRatioBar').style.width = `${ratioPct}%`;
+  const spendBar = $('#spendRatioBar');
+  spendBar.style.width = `${ratioPct}%`;
+  spendBar.classList.toggle('over-20', isOver20Card);
+
+  const capMarker = $('#spendCapMarker');
+  if (capMarker) {
+    capMarker.classList.toggle('hidden', !(spendCap20.active && totalIncome > 0));
+  }
 
   const monthPrefix = getTodayStr().slice(0, 7);
   const monthInc = state.income
     .filter((i) => i.date.startsWith(monthPrefix))
     .reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  let monthSavDep = 0;
+  let monthSavWith = 0;
+  state.savings
+    .filter((s) => s.date.startsWith(monthPrefix))
+    .forEach((s) => {
+      if (s.savingsAction === 'withdraw') monthSavWith += Number(s.amount) || 0;
+      else monthSavDep += Number(s.amount) || 0;
+    });
   const monthExp = state.expenses
     .filter((e) => e.date.startsWith(monthPrefix))
     .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const monthNet = monthInc - monthExp;
-  const hasMonthActivity = monthInc > 0 || monthExp > 0;
+  const monthNet = monthInc - monthSavDep + monthSavWith - monthExp;
+  const hasMonthActivity = monthInc > 0 || monthExp > 0 || monthSavDep > 0 || monthSavWith > 0;
 
-  if (state.timeframe === 'daily') {
-    $('#spendRatioText').textContent =
-      totalIncome > 0
-        ? `${ratioPct}% of today's income spent`
-        : hasMonthActivity
-        ? `Month Balance: ${formatBDT(monthNet, { signed: true })}`
-        : 'No activity logged today';
+  if (spendCap20.active) {
+    if (isOver20Card) {
+      $('#spendRatioText').textContent =
+        totalIncome > 0
+          ? `Over 20% cap (${formatBDT(spendCap20.cap)}) · ${spendCap20.pct.toFixed(1)}% spent`
+          : `Spent ${formatBDT(totalSpent)} · 20% of ৳0 income is ৳0`;
+    } else if (totalIncome > 0) {
+      $('#spendRatioText').textContent = `${spendCap20.pct.toFixed(1)}% spent · 20% cap: ${formatBDT(spendCap20.cap)} (${formatBDT(spendCap20.left)} left)`;
+    } else if (state.timeframe === 'daily' && hasMonthActivity) {
+      $('#spendRatioText').textContent = `Month Balance: ${formatBDT(monthNet, { signed: true })}`;
+    } else {
+      $('#spendRatioText').textContent =
+        state.timeframe === 'daily' ? 'No activity logged today' : 'No activity logged this week';
+    }
   } else if (state.timeframe === 'all') {
     $('#spendRatioText').textContent =
       totalIncome > 0
-        ? `${ratioPct}% of total income spent`
+        ? `${ratioPct}% of spendable income spent`
         : totalSpent > 0
         ? 'No income logged yet'
         : 'No activity logged yet';
   } else {
     $('#spendRatioText').textContent =
       totalIncome > 0
-        ? `${ratioPct}% of income spent`
+        ? `${ratioPct}% of spendable income spent`
         : totalSpent > 0
         ? 'No income logged in period'
         : 'No activity logged yet';
@@ -1353,7 +1632,7 @@ function renderDashboard() {
   $('#heroQuickSpent').textContent = `−${formatBDT(totalSpent)}`;
 
   // Compact Monthly Target Glance Card on Home
-  $('#insightsAlertDot').classList.toggle('hidden', !targetStatus.exceeded);
+  $('#insightsAlertDot').classList.toggle('hidden', !(targetStatus.exceeded || targetStatus.savingsBelow20));
   $('#dashTargetTitle').textContent = `${targetStatus.limitPct}% Expense · ${targetStatus.savingsGoalPct}% Savings`;
   const dashBadge = $('#dashTargetBadge');
   dashBadge.classList.remove('warn', 'exceeded', 'neutral');
@@ -1371,16 +1650,32 @@ function renderDashboard() {
     dashBadge.classList.add('exceeded');
     dashBadge.textContent = targetStatus.overallExceeded ? 'EXCEEDED' : 'CAT OVER';
     $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `Spent ${targetStatus.actualExpensePct.toFixed(1)}% of income · Tap for breakdown`;
+    $('#dashTargetSub').textContent = `Spent ${targetStatus.actualExpensePct.toFixed(1)}% · Saved ${Math.max(0, targetStatus.actualSavingsPct).toFixed(1)}% · Tap for details`;
+  } else if (targetStatus.savingsBelow20) {
+    dashBadge.classList.add('exceeded');
+    dashBadge.textContent = 'SAVE < 20%';
+    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
+    $('#dashTargetSub').textContent = `Saved ${Math.max(0, targetStatus.actualSavingsPct).toFixed(1)}% (below 20% min) · Tap for Insights`;
   } else if (targetStatus.nearLimit) {
     dashBadge.classList.add('warn');
     dashBadge.textContent = 'NEAR LIMIT';
     $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `${formatBDT(targetStatus.remainingBudget)} left in ${targetStatus.limitPct}% cap · Tap for Insights`;
+    $('#dashTargetSub').textContent = `${formatBDT(targetStatus.remainingBudget)} left · Saved ${targetStatus.actualSavingsPct.toFixed(1)}%`;
   } else {
     dashBadge.textContent = 'ON TRACK';
     $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `${targetStatus.actualExpensePct.toFixed(1)}% spent · Tap for charts & targets`;
+    $('#dashTargetSub').textContent = `Spent ${targetStatus.actualExpensePct.toFixed(1)}% · Saved ${targetStatus.actualSavingsPct.toFixed(1)}%`;
+  }
+
+  // Motivation Point Card
+  const mot = computeMotivation(stats, targetStatus);
+  const motCard = $('#dashMotivationCard');
+  if (motCard) {
+    motCard.classList.remove('ok', 'warn', 'danger', 'neutral');
+    motCard.classList.add(mot.tone);
+    $('#motivationTag').textContent = mot.tag;
+    $('#motivationLine').textContent = mot.line;
+    $('#motivationBadge').textContent = mot.badge;
   }
 
   // KPI Cards (Insights View)
@@ -1388,10 +1683,19 @@ function renderDashboard() {
   $('#kpiIncomeCount').textContent = `${periodIncome.length} entr${periodIncome.length === 1 ? 'y' : 'ies'}`;
 
   $('#kpiSpent').textContent = formatBDT(totalSpent);
-  $('#kpiSpentCount').textContent = `${periodExpenses.length} entr${periodExpenses.length === 1 ? 'y' : 'ies'}`;
+  $('#kpiSpentCount').textContent = isOver20Card
+    ? `Over 20% cap (${formatBDT(spendCap20.cap)})`
+    : `${periodExpenses.length} entr${periodExpenses.length === 1 ? 'y' : 'ies'}`;
+
+  const kpiSpentCard = $('#kpiSpentCard');
+  const kpiNetCard = $('#kpiNetCard');
+  if (kpiSpentCard) kpiSpentCard.classList.toggle('spend-over-20', isOver20Card);
+  if (kpiNetCard) kpiNetCard.classList.toggle('spend-over-20', isOver20Card);
 
   $('#kpiNet').textContent = hasActivity ? formatBDT(net, { signed: true }) : formatBDT(0);
-  $('#kpiNetStatus').textContent = !hasActivity
+  $('#kpiNetStatus').textContent = isOver20Card
+    ? 'Over 20% limit!'
+    : !hasActivity
     ? 'No activity'
     : isSurplus
     ? 'Plus (+ Surplus)'
@@ -1403,6 +1707,7 @@ function renderDashboard() {
   renderCategoryChart(stats);
   renderTrendChart();
   renderRecentList(stats);
+  renderSavingsView(targetStatus);
 }
 
 function updateCategorySelectionReadout(categoriesRanked, totalSpent) {
@@ -1834,26 +2139,51 @@ function renderTrendChart() {
 
 function createTransactionRowHTML(tx) {
   const isIncome = tx.type === 'income';
-  const title = isIncome ? tx.source || 'Income' : tx.category || 'Expense';
+  const isSavings = tx.type === 'savings';
+  const isDeposit = isSavings && tx.savingsAction !== 'withdraw';
+
+  let title;
+  let badgeChar;
+  let badgeClass = '';
+  let amountClass = '';
+  let signedAmount;
   const subParts = [formatShortDate(tx.date)];
-  if (!isIncome && tx.note) subParts.push(tx.note);
-  if (isIncome) subParts.push('Income');
-  const badgeChar = isIncome ? '+' : (title[0] || '•').toUpperCase();
-  const signedAmount = isIncome ? formatBDT(tx.amount, { signed: true }) : `−${formatBDT(tx.amount)}`;
+
+  if (isSavings) {
+    title = isDeposit ? 'Added to Savings' : 'Withdrawn to Income';
+    badgeChar = isDeposit ? '+' : '→';
+    badgeClass = isDeposit ? 'savings-add' : 'savings-withdraw';
+    amountClass = badgeClass;
+    signedAmount = isDeposit ? `+${formatBDT(tx.amount)}` : `−${formatBDT(tx.amount)}`;
+    subParts.push(isDeposit ? 'From Income' : 'Added to Income');
+    if (tx.note) subParts.push(tx.note);
+  } else if (isIncome) {
+    title = tx.source || 'Income';
+    badgeChar = '+';
+    badgeClass = 'income';
+    amountClass = 'income';
+    signedAmount = formatBDT(tx.amount, { signed: true });
+    subParts.push('Income');
+  } else {
+    title = tx.category || 'Expense';
+    badgeChar = (title[0] || '•').toUpperCase();
+    signedAmount = `−${formatBDT(tx.amount)}`;
+    if (tx.note) subParts.push(tx.note);
+  }
 
   return `
     <li class="tx-row-wrap" data-id="${escapeHtml(tx.id)}" data-type="${escapeHtml(tx.type)}">
       <div class="tx-swipe-bg" aria-hidden="true">Delete</div>
       <div class="tx-row">
         <div class="tx-left">
-          <div class="tx-badge-icon ${isIncome ? 'income' : ''}">${escapeHtml(badgeChar)}</div>
+          <div class="tx-badge-icon ${badgeClass}">${escapeHtml(badgeChar)}</div>
           <div class="tx-info">
             <div class="tx-title">${escapeHtml(title)}</div>
             <div class="tx-meta">${escapeHtml(subParts.join(' · '))}</div>
           </div>
         </div>
         <div class="tx-right">
-          <span class="tx-amount ${isIncome ? 'income' : ''}">${signedAmount}</span>
+          <span class="tx-amount ${amountClass}">${signedAmount}</span>
           <button type="button" class="tx-del-btn" aria-label="Delete transaction" title="Delete">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18" />
@@ -1986,6 +2316,84 @@ function renderRecentList(stats) {
 }
 
 /* --------------------------------------------------------------------------
+   Rendering: Savings Vault View
+   -------------------------------------------------------------------------- */
+
+function renderSavingsView(targetStatus = computeMonthlyTargetStatus()) {
+  const { totalDeposits, totalWithdrawals, balance } = getSavingsSummary();
+  const balEl = $('#savingsTotalBalance');
+  if (!balEl) return;
+
+  balEl.textContent = formatBDT(balance);
+  $('#savingsMonthNet').textContent = formatBDT(targetStatus.actualSavingsAmount, { signed: true });
+  $('#savingsTotalFlows').textContent = `+${formatBDT(totalDeposits)} / −${formatBDT(totalWithdrawals)}`;
+
+  const rateBadge = $('#savingsRateBadge');
+  const goalBadge = $('#savingsGoalBadge');
+  const goalFill = $('#savingsGoalFill');
+  const goalSub = $('#savingsGoalSubtitle');
+  const goalFoot = $('#savingsGoalFoot');
+
+  rateBadge.classList.remove('warn', 'exceeded', 'neutral');
+  goalBadge.classList.remove('warn', 'exceeded', 'neutral');
+  goalFill.classList.remove('ok', 'warn', 'exceeded');
+
+  if (!targetStatus.hasIncome) {
+    rateBadge.classList.add('neutral');
+    rateBadge.textContent = 'NO INCOME';
+    goalBadge.classList.add('neutral');
+    goalBadge.textContent = 'MIN 20%';
+    goalFill.style.width = '0%';
+    goalSub.textContent = 'Log monthly income to calculate your 20% savings rate';
+    goalFoot.innerHTML = '<span>Adding savings deducts from spendable income; withdrawing adds back.</span>';
+  } else {
+    const pct = Math.max(0, targetStatus.actualSavingsPct);
+    const min20Amt = targetStatus.effectiveIncome * 0.2;
+    const neededAmt = Math.max(0, min20Amt - targetStatus.actualSavingsAmount);
+    rateBadge.textContent = `${pct.toFixed(1)}% SAVED`;
+
+    if (targetStatus.savingsBelow20) {
+      rateBadge.classList.add('exceeded');
+      goalBadge.classList.add('exceeded');
+      goalBadge.textContent = 'BELOW 20%';
+      goalFill.classList.add('exceeded');
+      goalFill.style.width = `${Math.max(8, Math.min(100, pct))}%`;
+      goalSub.textContent = `Saved ${pct.toFixed(1)}% of ${formatBDT(targetStatus.effectiveIncome)} · Below 20% min`;
+      goalFoot.innerHTML = `<span>Need <strong>${formatBDT(neededAmt)}</strong> more this month to reach 20%</span>`;
+    } else {
+      goalBadge.textContent = '20%+ MET';
+      goalFill.classList.add('ok');
+      goalFill.style.width = `${Math.min(100, pct)}%`;
+      goalSub.textContent = `Saved ${pct.toFixed(1)}% of ${formatBDT(targetStatus.effectiveIncome)} this month`;
+      goalFoot.innerHTML = `<span>20% target (${formatBDT(min20Amt)}) achieved! Keep stacking.</span>`;
+    }
+  }
+
+  $$('[data-sav-filter]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.savFilter === state.savingsFilter);
+  });
+
+  let filtered = sortNewestFirst(state.savings);
+  if (state.savingsFilter === 'deposit') {
+    filtered = filtered.filter((s) => s.savingsAction !== 'withdraw');
+  } else if (state.savingsFilter === 'withdraw') {
+    filtered = filtered.filter((s) => s.savingsAction === 'withdraw');
+  }
+
+  $('#savingsCountLabel').textContent = `${filtered.length} item${filtered.length === 1 ? '' : 's'}`;
+  const list = $('#savingsTxList');
+  const empty = $('#savingsEmpty');
+  if (filtered.length === 0) {
+    list.innerHTML = '';
+    empty.classList.remove('hidden');
+  } else {
+    empty.classList.add('hidden');
+    list.innerHTML = filtered.map(createTransactionRowHTML).join('');
+    bindTransactionRowEvents(list);
+  }
+}
+
+/* --------------------------------------------------------------------------
    Rendering: History View (Always Reliable, Grouped by Date + Summary)
    -------------------------------------------------------------------------- */
 
@@ -2009,7 +2417,7 @@ function renderHistory() {
   $('#clearHistorySearchBtn').classList.toggle('hidden', !state.historySearch);
 
   const pillContainer = $('#historyCategoryPills');
-  const hideCategoryPills = state.historyTypeFilter === 'income';
+  const hideCategoryPills = state.historyTypeFilter === 'income' || state.historyTypeFilter === 'savings';
   pillContainer.classList.toggle('hidden', hideCategoryPills);
   if (hideCategoryPills) {
     state.historyCategoryFilter = 'all';
@@ -2033,15 +2441,22 @@ function renderHistory() {
   }
 
   let items = [];
-  if (state.historyTypeFilter !== 'income') {
+  if (state.historyTypeFilter === 'savings') {
+    // Savings money ONLY shows in the Savings tab/filter, never in All
     items.push(
-      ...(bounds ? filterByDateBounds(state.expenses, bounds.start, bounds.end) : state.expenses)
+      ...(bounds ? filterByDateBounds(state.savings, bounds.start, bounds.end) : state.savings)
     );
-  }
-  if (state.historyTypeFilter !== 'expense') {
-    items.push(
-      ...(bounds ? filterByDateBounds(state.income, bounds.start, bounds.end) : state.income)
-    );
+  } else {
+    if (state.historyTypeFilter !== 'income') {
+      items.push(
+        ...(bounds ? filterByDateBounds(state.expenses, bounds.start, bounds.end) : state.expenses)
+      );
+    }
+    if (state.historyTypeFilter !== 'expense') {
+      items.push(
+        ...(bounds ? filterByDateBounds(state.income, bounds.start, bounds.end) : state.income)
+      );
+    }
   }
 
   if (state.historyCategoryFilter !== 'all') {
@@ -2051,7 +2466,8 @@ function renderHistory() {
   const q = state.historySearch.trim().toLowerCase();
   if (q) {
     items = items.filter((item) => {
-      const haystack = `${item.category || ''} ${item.note || ''} ${item.source || ''} ${item.date || ''} ${item.amount || ''}`.toLowerCase();
+      const savLabel = item.type === 'savings' ? (item.savingsAction === 'withdraw' ? 'withdraw income' : 'add deposit savings') : '';
+      const haystack = `${item.category || ''} ${item.note || ''} ${item.source || ''} ${savLabel} ${item.date || ''} ${item.amount || ''}`.toLowerCase();
       return haystack.includes(q);
     });
   }
@@ -2090,11 +2506,23 @@ function renderHistory() {
 
   let sumIn = 0;
   let sumOut = 0;
+  const isSavFilter = state.historyTypeFilter === 'savings';
   items.forEach((tx) => {
-    if (tx.type === 'income') sumIn += tx.amount;
-    else sumOut += tx.amount;
+    if (tx.type === 'savings') {
+      if (tx.savingsAction === 'withdraw') sumOut += tx.amount;
+      else sumIn += tx.amount;
+    } else if (tx.type === 'income') {
+      sumIn += tx.amount;
+    } else {
+      sumOut += tx.amount;
+    }
   });
   const sumNet = sumIn - sumOut;
+  if ($('#historySumInLabel')) {
+    $('#historySumInLabel').textContent = isSavFilter ? 'ADDED' : 'IN';
+    $('#historySumOutLabel').textContent = isSavFilter ? 'WITHDRAWN' : 'OUT';
+    $('#historySumNetLabel').textContent = isSavFilter ? 'NET SAVED' : 'NET';
+  }
   $('#historySumIncome').textContent = `+${formatBDT(sumIn)}`;
   $('#historySumExpense').textContent = `−${formatBDT(sumOut)}`;
   $('#historySumNet').textContent = formatBDT(sumNet, { signed: true });
@@ -2111,8 +2539,14 @@ function renderHistory() {
     }
     const grp = groupMap.get(key);
     grp.items.push(tx);
-    if (tx.type === 'income') grp.income += tx.amount;
-    else grp.spent += tx.amount;
+    if (tx.type === 'savings') {
+      if (tx.savingsAction === 'withdraw') grp.spent += tx.amount;
+      else grp.income += tx.amount;
+    } else if (tx.type === 'income') {
+      grp.income += tx.amount;
+    } else {
+      grp.spent += tx.amount;
+    }
   });
 
   list.innerHTML = groups
@@ -2195,23 +2629,54 @@ function srcValueForInput(src) {
   return src === 'Other' ? '' : src;
 }
 
+function setSavingsAction(action) {
+  state.entrySavingsAction = action === 'withdraw' ? 'withdraw' : 'deposit';
+  const isWithdraw = state.entrySavingsAction === 'withdraw';
+  $('#savDepositBtn').classList.toggle('active', !isWithdraw);
+  $('#savWithdrawBtn').classList.toggle('active', isWithdraw);
+  if (state.entryMode === 'savings') {
+    $('#saveEntryBtn').textContent = state.editingTx
+      ? 'Update Savings Entry'
+      : isWithdraw
+      ? 'Withdraw to Income'
+      : 'Add to Savings';
+  }
+  renderEntrySuggestions();
+  renderEntrySavingsImpact();
+}
+
 function setEntryMode(mode) {
   state.entryMode = mode;
   const isExp = mode === 'expense';
+  const isInc = mode === 'income';
+  const isSav = mode === 'savings';
+
   $('#modeExpenseBtn').classList.toggle('active', isExp);
   $('#modeExpenseBtn').setAttribute('aria-selected', String(isExp));
-  $('#modeIncomeBtn').classList.toggle('active', !isExp);
-  $('#modeIncomeBtn').setAttribute('aria-selected', String(!isExp));
+  $('#modeIncomeBtn').classList.toggle('active', isInc);
+  $('#modeIncomeBtn').setAttribute('aria-selected', String(isInc));
+  $('#modeSavingsBtn').classList.toggle('active', isSav);
+  $('#modeSavingsBtn').setAttribute('aria-selected', String(isSav));
 
   $('#expenseFields').classList.toggle('hidden', !isExp);
-  $('#incomeFields').classList.toggle('hidden', isExp);
-  $('#saveEntryBtn').textContent = state.editingTx
-    ? isExp
+  $('#incomeFields').classList.toggle('hidden', !isInc);
+  $('#savingsFields').classList.toggle('hidden', !isSav);
+
+  if (state.editingTx) {
+    $('#saveEntryBtn').textContent = isExp
       ? 'Update Expense'
-      : 'Update Income'
-    : isExp
-    ? 'Save Expense'
-    : 'Save Income';
+      : isInc
+      ? 'Update Income'
+      : 'Update Savings Entry';
+  } else {
+    $('#saveEntryBtn').textContent = isExp
+      ? 'Save Expense'
+      : isInc
+      ? 'Save Income'
+      : state.entrySavingsAction === 'withdraw'
+      ? 'Withdraw to Income'
+      : 'Add to Savings';
+  }
 
   renderEntrySuggestions();
   renderEntryTargetImpact();
@@ -2290,13 +2755,23 @@ function attachSheetDragToDismiss(dragZone, sheet, backdrop, onClose) {
 
 function openEntryModal(mode = 'expense', prefill = null) {
   const today = getTodayStr();
-  state.editingTx = prefill && prefill.isEdit ? { id: prefill.id, type: prefill.type, originalAmount: prefill.amount } : null;
+  state.editingTx =
+    prefill && prefill.isEdit
+      ? {
+          id: prefill.id,
+          type: prefill.type,
+          originalAmount: prefill.amount,
+          savingsAction: prefill.savingsAction,
+        }
+      : null;
 
   $('#entryModalTitle').textContent = state.editingTx ? 'Edit Transaction' : 'Quick Entry';
   $('#dateInput').value = prefill?.date || today;
   $('#incomeDateInput').value = prefill?.date || today;
+  $('#savingsDateInput').value = prefill?.date || today;
   $('#amountInput').value = prefill?.amount ? String(prefill.amount) : '';
-  $('#noteInput').value = prefill?.note || '';
+  $('#noteInput').value = prefill?.type === 'expense' ? prefill?.note || '' : '';
+  $('#savingsNoteInput').value = prefill?.type === 'savings' ? prefill?.note || '' : '';
 
   if (prefill?.category) {
     state.selectedCategory = prefill.category;
@@ -2307,6 +2782,8 @@ function openEntryModal(mode = 'expense', prefill = null) {
   } else {
     $('#sourceInput').value = srcValueForInput(state.selectedSource);
   }
+
+  setSavingsAction(prefill?.savingsAction || 'deposit');
 
   $('#customCatRow').classList.add('hidden');
   $('#customCatInput').value = '';
@@ -2359,6 +2836,24 @@ function handleEntrySubmit(e) {
   }
 
   const amount = Math.round(rawAmt * 100) / 100;
+
+  if (state.entryMode === 'savings' && state.entrySavingsAction === 'withdraw') {
+    const { balance } = getSavingsSummary();
+    const editSavOffset =
+      state.editingTx && state.editingTx.type === 'savings'
+        ? state.editingTx.savingsAction === 'withdraw'
+          ? Number(state.editingTx.originalAmount || 0)
+          : -Number(state.editingTx.originalAmount || 0)
+        : 0;
+    const effectiveVault = Math.max(0, Math.round((balance + editSavOffset) * 100) / 100);
+    if (amount > effectiveVault + 0.005) {
+      haptic('warn');
+      showToast(`Only ${formatBDT(effectiveVault)} available in Savings Vault`, { danger: true });
+      $('#amountInput').focus();
+      return;
+    }
+  }
+
   const nowIso = new Date().toISOString();
   state.syncEpoch++;
 
@@ -2367,6 +2862,8 @@ function handleEntrySubmit(e) {
     const { id: oldId, type: oldType } = state.editingTx;
     if (oldType === 'income') {
       state.income = state.income.filter((i) => i.id !== oldId);
+    } else if (oldType === 'savings') {
+      state.savings = state.savings.filter((s) => s.id !== oldId);
     } else {
       state.expenses = state.expenses.filter((x) => x.id !== oldId);
     }
@@ -2432,7 +2929,7 @@ function handleEntrySubmit(e) {
       note,
       amount,
     });
-  } else {
+  } else if (state.entryMode === 'income') {
     const id = generateId('inc');
     const date = $('#incomeDateInput').value || getTodayStr();
     const source = $('#sourceInput').value.trim() || state.selectedSource || 'Salary';
@@ -2459,6 +2956,42 @@ function handleEntrySubmit(e) {
       timestamp: nowIso,
       date,
       source,
+      amount,
+    });
+  } else if (state.entryMode === 'savings') {
+    const id = generateId('sav');
+    const date = $('#savingsDateInput').value || getTodayStr();
+    const savingsAction = state.entrySavingsAction === 'withdraw' ? 'withdraw' : 'deposit';
+    const note = $('#savingsNoteInput').value.trim();
+
+    const item = {
+      id,
+      timestamp: nowIso,
+      date,
+      savingsAction,
+      note,
+      amount,
+      type: 'savings',
+    };
+
+    state.savings.unshift(item);
+    saveCache();
+    closeEntryModal();
+    renderAll();
+    haptic('success');
+    showToast(
+      savingsAction === 'withdraw'
+        ? `${wasEdit ? 'Updated' : 'Moved'} ${formatBDT(amount)} from Savings → Income`
+        : `${wasEdit ? 'Updated' : 'Saved'} ${formatBDT(amount)} to Savings`
+    );
+
+    dispatchMutation({
+      action: 'addSavings',
+      id,
+      timestamp: nowIso,
+      date,
+      savingsAction,
+      note,
       amount,
     });
   }
@@ -2713,15 +3246,24 @@ function handleTargetSubmit(e) {
    -------------------------------------------------------------------------- */
 
 function openTxActionModal(id, type) {
-  const list = type === 'income' ? state.income : state.expenses;
+  const list = type === 'income' ? state.income : type === 'savings' ? state.savings : state.expenses;
   const tx = list.find((item) => item.id === id);
   if (!tx) return;
 
   state.inspectedTx = tx;
   const isIncome = tx.type === 'income';
-  $('#txDetailType').textContent = isIncome ? 'INCOME' : 'EXPENSE';
-  $('#txDetailAmount').textContent = isIncome ? formatBDT(tx.amount, { signed: true }) : `−${formatBDT(tx.amount)}`;
-  $('#txDetailMeta').textContent = `${isIncome ? tx.source : tx.category} · ${formatShortDate(tx.date)}`;
+  const isSavings = tx.type === 'savings';
+  const isDeposit = isSavings && tx.savingsAction !== 'withdraw';
+
+  if (isSavings) {
+    $('#txDetailType').textContent = isDeposit ? 'SAVINGS · ADD' : 'SAVINGS · WITHDRAW';
+    $('#txDetailAmount').textContent = isDeposit ? `+${formatBDT(tx.amount)}` : `−${formatBDT(tx.amount)}`;
+    $('#txDetailMeta').textContent = `${isDeposit ? 'Deducted from Income' : 'Added to Income'} · ${formatShortDate(tx.date)}`;
+  } else {
+    $('#txDetailType').textContent = isIncome ? 'INCOME' : 'EXPENSE';
+    $('#txDetailAmount').textContent = isIncome ? formatBDT(tx.amount, { signed: true }) : `−${formatBDT(tx.amount)}`;
+    $('#txDetailMeta').textContent = `${isIncome ? tx.source : tx.category} · ${formatShortDate(tx.date)}`;
+  }
 
   const noteEl = $('#txDetailNote');
   if (!isIncome && tx.note) {
@@ -2764,6 +3306,8 @@ function undoLastDelete() {
 
   if (type === 'income') {
     state.income.push(item);
+  } else if (type === 'savings') {
+    state.savings.push(item);
   } else {
     state.expenses.push(item);
   }
@@ -2779,12 +3323,14 @@ function deleteTransaction(id, type) {
   commitPendingUndoDelete();
   state.syncEpoch++;
 
-  const sourceList = type === 'income' ? state.income : state.expenses;
+  const sourceList = type === 'income' ? state.income : type === 'savings' ? state.savings : state.expenses;
   const target = sourceList.find((item) => item.id === id);
   if (!target) return;
 
   if (type === 'income') {
     state.income = state.income.filter((i) => i.id !== id);
+  } else if (type === 'savings') {
+    state.savings = state.savings.filter((s) => s.id !== id);
   } else {
     state.expenses = state.expenses.filter((e) => e.id !== id);
   }
@@ -2808,8 +3354,9 @@ function switchView(viewName) {
   state.activeView = viewName;
   $('#viewDashboard').classList.toggle('active', viewName === 'dashboard');
   $('#viewInsights').classList.toggle('active', viewName === 'insights');
+  $('#viewSavings').classList.toggle('active', viewName === 'savings');
   $('#viewHistory').classList.toggle('active', viewName === 'history');
-  $('#timeframeBar').classList.toggle('hidden', viewName === 'history');
+  $('#timeframeBar').classList.toggle('hidden', viewName === 'history' || viewName === 'savings');
   $$('.nav-btn').forEach((btn) => {
     const active = btn.dataset.nav === viewName;
     btn.classList.toggle('active', active);
@@ -3128,6 +3675,27 @@ function bindEvents() {
     else syncWithBackend();
   });
 
+  // Savings Vault View Actions & Filters
+  $('#quickAddSavingsBtn').addEventListener('click', () => {
+    haptic('tap');
+    openEntryModal('savings', { savingsAction: 'deposit' });
+  });
+  $('#quickWithdrawSavingsBtn').addEventListener('click', () => {
+    haptic('tap');
+    openEntryModal('savings', { savingsAction: 'withdraw' });
+  });
+  $('#emptyAddSavingsBtn').addEventListener('click', () => {
+    haptic('tap');
+    openEntryModal('savings', { savingsAction: 'deposit' });
+  });
+  $$('[data-sav-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('tap');
+      state.savingsFilter = btn.dataset.savFilter;
+      renderSavingsView();
+    });
+  });
+
   // Quick Entry Modal Triggers & Drag Dismiss
   $('#openAddModalBtn').addEventListener('click', () => {
     haptic('tap');
@@ -3150,6 +3718,18 @@ function bindEvents() {
   $('#modeIncomeBtn').addEventListener('click', () => {
     haptic('tap');
     setEntryMode('income');
+  });
+  $('#modeSavingsBtn').addEventListener('click', () => {
+    haptic('tap');
+    setEntryMode('savings');
+  });
+  $('#savDepositBtn').addEventListener('click', () => {
+    haptic('tap');
+    setSavingsAction('deposit');
+  });
+  $('#savWithdrawBtn').addEventListener('click', () => {
+    haptic('tap');
+    setSavingsAction('withdraw');
   });
 
   // Live Amount Input -> prefix-matching auto-suggestions + live target impact
@@ -3208,6 +3788,12 @@ function bindEvents() {
     }
   });
   $('#sourceInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.target.blur();
+    }
+  });
+  $('#savingsNoteInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       e.target.blur();
@@ -3303,6 +3889,7 @@ function bindEvents() {
     localStorage.removeItem(STORAGE_KEYS.PENDING);
     state.expenses = [];
     state.income = [];
+    state.savings = [];
     state.customCategories = [];
     state.pendingOps = [];
     state.lastSync = null;

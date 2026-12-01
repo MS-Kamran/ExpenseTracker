@@ -11,9 +11,11 @@ const SPREADSHEET_ID = '16BR17emwnQKL3Sc2_VYTUj8H4q942V0xc7_Z6hNFCVo';
 
 const SHEET_EXPENSES = 'Expenses';
 const SHEET_INCOME = 'Income';
+const SHEET_SAVINGS = 'Savings';
 
 const EXPENSES_HEADERS = ['ID', 'Timestamp', 'Date', 'Category', 'Item_Note', 'Amount'];
 const INCOME_HEADERS = ['ID', 'Timestamp', 'Date', 'Source', 'Amount'];
+const SAVINGS_HEADERS = ['ID', 'Timestamp', 'Date', 'Action', 'Note', 'Amount'];
 
 const DEFAULT_CATEGORIES = [
   'Food',
@@ -36,14 +38,15 @@ function getSpreadsheet_() {
 }
 
 /**
- * Ensure Expenses and Income sheets exist with proper headers.
- * @return {{ expensesSheet: GoogleAppsScript.Spreadsheet.Sheet, incomeSheet: GoogleAppsScript.Spreadsheet.Sheet }}
+ * Ensure Expenses, Income, and Savings sheets exist with proper headers.
+ * @return {{ expensesSheet: GoogleAppsScript.Spreadsheet.Sheet, incomeSheet: GoogleAppsScript.Spreadsheet.Sheet, savingsSheet: GoogleAppsScript.Spreadsheet.Sheet }}
  */
 function initSheets_() {
   const ss = getSpreadsheet_();
   const expensesSheet = ensureSheet_(ss, SHEET_EXPENSES, EXPENSES_HEADERS);
   const incomeSheet = ensureSheet_(ss, SHEET_INCOME, INCOME_HEADERS);
-  return { expensesSheet, incomeSheet };
+  const savingsSheet = ensureSheet_(ss, SHEET_SAVINGS, SAVINGS_HEADERS);
+  return { expensesSheet, incomeSheet, savingsSheet };
 }
 
 /**
@@ -124,10 +127,18 @@ function generateId_(prefix) {
 }
 
 /**
- * Read all rows from Expenses and Income sheets.
+ * Normalize savings action string to 'deposit' or 'withdraw'.
+ */
+function normalizeSavingsAction_(value) {
+  const str = String(value || '').trim().toLowerCase();
+  return str === 'withdraw' ? 'withdraw' : 'deposit';
+}
+
+/**
+ * Read all rows from Expenses, Income, and Savings sheets.
  */
 function readAllData_() {
-  const { expensesSheet, incomeSheet } = initSheets_();
+  const { expensesSheet, incomeSheet, savingsSheet } = initSheets_();
   const tz = getSpreadsheet_().getSpreadsheetTimeZone() || Session.getScriptTimeZone() || 'Asia/Dhaka';
 
   const expenses = [];
@@ -171,6 +182,32 @@ function readAllData_() {
     }
   }
 
+  const savings = [];
+  let savingsBalance = 0;
+  const savLastRow = savingsSheet.getLastRow();
+  if (savLastRow > 1) {
+    const savRows = savingsSheet.getRange(2, 1, savLastRow - 1, SAVINGS_HEADERS.length).getValues();
+    for (let i = 0; i < savRows.length; i++) {
+      const row = savRows[i];
+      const id = String(row[0] || '').trim();
+      const amount = Number(row[5]);
+      if (!id && !amount) continue;
+      const cleanAmt = isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+      const savingsAction = normalizeSavingsAction_(row[3]);
+      savingsBalance += savingsAction === 'withdraw' ? -cleanAmt : cleanAmt;
+      savings.push({
+        id: id || generateId_('sav'),
+        timestamp: normalizeTimestamp_(row[1]),
+        date: normalizeDate_(row[2], tz),
+        savingsAction,
+        note: String(row[4] || '').trim(),
+        amount: cleanAmt,
+        type: 'savings',
+      });
+    }
+  }
+  savingsBalance = Math.round(savingsBalance * 100) / 100;
+
   // Sort newest first by date, then timestamp
   const byNewest = (a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
@@ -178,6 +215,7 @@ function readAllData_() {
   };
   expenses.sort(byNewest);
   income.sort(byNewest);
+  savings.sort(byNewest);
 
   const categorySet = new Set(DEFAULT_CATEGORIES);
   expenses.forEach((e) => {
@@ -187,15 +225,17 @@ function readAllData_() {
   return {
     expenses,
     income,
+    savings,
+    savingsBalance,
     categories: Array.from(categorySet),
-    summaries: computeSummaries_(expenses, income, tz),
+    summaries: computeSummaries_(expenses, income, savings, tz),
   };
 }
 
 /**
  * Compute Daily, Weekly (last 7 days), Monthly (current month), and All-Time summaries.
  */
-function computeSummaries_(expenses, income, tz) {
+function computeSummaries_(expenses, income, savings, tz) {
   const now = new Date();
   const todayStr = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   const monthPrefix = todayStr.slice(0, 7);
@@ -205,37 +245,59 @@ function computeSummaries_(expenses, income, tz) {
 
   const dayOfMonth = Number(todayStr.slice(8, 10)) || 1;
 
-  function summarize(expFilter, incFilter, avgDivisor) {
+  function summarize(datePred, avgDivisor) {
     let spent = 0;
     let expCount = 0;
     const byCategory = {};
 
     for (let i = 0; i < expenses.length; i++) {
       const e = expenses[i];
-      if (!expFilter(e)) continue;
+      if (!datePred(e)) continue;
       spent += e.amount;
       expCount++;
       byCategory[e.category] = (byCategory[e.category] || 0) + e.amount;
     }
 
-    let totalIncome = 0;
+    let rawIncome = 0;
     let incCount = 0;
     for (let i = 0; i < income.length; i++) {
       const inc = income[i];
-      if (!incFilter(inc)) continue;
-      totalIncome += inc.amount;
+      if (!datePred(inc)) continue;
+      rawIncome += inc.amount;
       incCount++;
     }
 
+    let savingsDeposits = 0;
+    let savingsWithdrawals = 0;
+    for (let i = 0; i < savings.length; i++) {
+      const sav = savings[i];
+      if (!datePred(sav)) continue;
+      if (sav.savingsAction === 'withdraw') {
+        savingsWithdrawals += sav.amount;
+      } else {
+        savingsDeposits += sav.amount;
+      }
+    }
+
     spent = Math.round(spent * 100) / 100;
-    totalIncome = Math.round(totalIncome * 100) / 100;
+    rawIncome = Math.round(rawIncome * 100) / 100;
+    savingsDeposits = Math.round(savingsDeposits * 100) / 100;
+    savingsWithdrawals = Math.round(savingsWithdrawals * 100) / 100;
+
+    // Adding savings deducts from spendable income; withdrawing adds back to spendable income
+    const totalIncome = Math.round((rawIncome - savingsDeposits + savingsWithdrawals) * 100) / 100;
+    const netSaved = Math.round((savingsDeposits - savingsWithdrawals) * 100) / 100;
     const net = Math.round((totalIncome - spent) * 100) / 100;
     const dailyAvg = avgDivisor > 0 ? Math.round((spent / avgDivisor) * 100) / 100 : spent;
 
     return {
+      rawIncome,
       income: totalIncome,
       spent,
       net,
+      savingsDeposits,
+      savingsWithdrawals,
+      netSaved,
       status: net >= 0 ? 'surplus' : 'deficit',
       dailyAvg,
       expenseCount: expCount,
@@ -245,26 +307,10 @@ function computeSummaries_(expenses, income, tz) {
   }
 
   return {
-    daily: summarize(
-      (e) => e.date === todayStr,
-      (i) => i.date === todayStr,
-      1
-    ),
-    weekly: summarize(
-      (e) => e.date >= weekStartStr && e.date <= todayStr,
-      (i) => i.date >= weekStartStr && i.date <= todayStr,
-      7
-    ),
-    monthly: summarize(
-      (e) => e.date.indexOf(monthPrefix) === 0,
-      (i) => i.date.indexOf(monthPrefix) === 0,
-      dayOfMonth
-    ),
-    allTime: summarize(
-      () => true,
-      () => true,
-      1
-    ),
+    daily: summarize((item) => item.date === todayStr, 1),
+    weekly: summarize((item) => item.date >= weekStartStr && item.date <= todayStr, 7),
+    monthly: summarize((item) => item.date.indexOf(monthPrefix) === 0, dayOfMonth),
+    allTime: summarize(() => true, 1),
   };
 }
 
@@ -351,6 +397,49 @@ function addIncome_(payload) {
 }
 
 /**
+ * Append a new savings deposit or withdrawal entry to the Savings sheet.
+ */
+function addSavings_(payload) {
+  const amount = parseAmount_(payload.amount);
+  if (amount === null) {
+    throw new Error('Invalid savings amount. Must be greater than 0.');
+  }
+
+  const { savingsSheet } = initSheets_();
+  const tz = getSpreadsheet_().getSpreadsheetTimeZone() || Session.getScriptTimeZone() || 'Asia/Dhaka';
+
+  const id = String(payload.id || '').trim() || generateId_('sav');
+  const timestamp = String(payload.timestamp || '').trim() || new Date().toISOString();
+  const date = normalizeDate_(payload.date, tz);
+  const savingsAction = normalizeSavingsAction_(payload.savingsAction || payload.mode || 'deposit');
+  const note = String(payload.note || payload.itemNote || '').trim();
+
+  if (findRowById_(savingsSheet, id) !== -1) {
+    const data = readAllData_();
+    return {
+      ok: true,
+      duplicate: true,
+      item: { id, timestamp, date, savingsAction, note, amount, type: 'savings' },
+      savingsBalance: data.savingsBalance,
+      summaries: data.summaries,
+    };
+  }
+
+  savingsSheet.appendRow([id, timestamp, date, savingsAction, note, amount]);
+  const newRow = savingsSheet.getLastRow();
+  savingsSheet.getRange(newRow, 1, 1, 3).setNumberFormat('@');
+  savingsSheet.getRange(newRow, 6).setNumberFormat('#,##0.00');
+
+  const data = readAllData_();
+  return {
+    ok: true,
+    item: { id, timestamp, date, savingsAction, note, amount, type: 'savings' },
+    savingsBalance: data.savingsBalance,
+    summaries: data.summaries,
+  };
+}
+
+/**
  * Find 1-based row index by ID in column A, or -1 if not found.
  */
 function findRowById_(sheet, id) {
@@ -366,7 +455,7 @@ function findRowById_(sheet, id) {
 }
 
 /**
- * Delete a transaction by ID from Expenses and/or Income.
+ * Delete a transaction by ID from Expenses, Income, or Savings.
  */
 function deleteTransaction_(payload) {
   const id = String(payload.id || '').trim();
@@ -374,23 +463,25 @@ function deleteTransaction_(payload) {
     throw new Error('Transaction ID is required for deletion.');
   }
 
-  const { expensesSheet, incomeSheet } = initSheets_();
+  const { expensesSheet, incomeSheet, savingsSheet } = initSheets_();
   const preferredType = String(payload.type || '').trim().toLowerCase();
 
-  let deletedType = null;
-  if (preferredType !== 'income') {
-    const row = findRowById_(expensesSheet, id);
-    if (row !== -1) {
-      expensesSheet.deleteRow(row);
-      deletedType = 'expense';
-    }
+  const targets = [
+    { type: 'expense', sheet: expensesSheet },
+    { type: 'income', sheet: incomeSheet },
+    { type: 'savings', sheet: savingsSheet },
+  ];
+  if (preferredType) {
+    targets.sort((a, b) => (a.type === preferredType ? -1 : b.type === preferredType ? 1 : 0));
   }
 
-  if (!deletedType && preferredType !== 'expense') {
-    const row = findRowById_(incomeSheet, id);
+  let deletedType = null;
+  for (let i = 0; i < targets.length; i++) {
+    const row = findRowById_(targets[i].sheet, id);
     if (row !== -1) {
-      incomeSheet.deleteRow(row);
-      deletedType = 'income';
+      targets[i].sheet.deleteRow(row);
+      deletedType = targets[i].type;
+      break;
     }
   }
 
@@ -406,6 +497,7 @@ function deleteTransaction_(payload) {
     ok: true,
     deletedId: id,
     type: deletedType,
+    savingsBalance: data.savingsBalance,
     summaries: data.summaries,
   };
 }
@@ -460,6 +552,8 @@ function doGet(e) {
       symbol: '৳',
       expenses: data.expenses,
       income: data.income,
+      savings: data.savings,
+      savingsBalance: data.savingsBalance,
       categories: data.categories,
       summaries: data.summaries,
       serverTime: new Date().toISOString(),
@@ -491,6 +585,9 @@ function doPost(e) {
       case 'addIncome':
         result = addIncome_(payload);
         break;
+      case 'addSavings':
+        result = addSavings_(payload);
+        break;
       case 'deleteTransaction':
         result = deleteTransaction_(payload);
         break;
@@ -502,6 +599,8 @@ function doPost(e) {
           symbol: '৳',
           expenses: data.expenses,
           income: data.income,
+          savings: data.savings,
+          savingsBalance: data.savingsBalance,
           categories: data.categories,
           summaries: data.summaries,
           serverTime: new Date().toISOString(),
