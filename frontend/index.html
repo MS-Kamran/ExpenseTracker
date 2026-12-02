@@ -138,12 +138,11 @@
     <!-- Timeframe Selector (Home & Insights) -->
     <div class="timeframe-bar" id="timeframeBar" role="tablist" aria-label="Timeframe filter">
       <button type="button" class="tf-btn active" data-tf="daily" role="tab" aria-selected="true">Today</button>
-      <button type="button" class="tf-btn" data-tf="yesterday" role="tab" aria-selected="false">Yesterday</button>
-      <button type="button" class="tf-btn" data-tf="dayBefore" role="tab" aria-selected="false">Day Before Yesterday</button>
       <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">Weekly</button>
       <button type="button" class="tf-btn" data-tf="monthly" role="tab" aria-selected="false">Monthly</button>
       <button type="button" class="tf-btn" data-tf="all" role="tab" aria-selected="false">All</button>
       <button type="button" class="tf-btn" data-tf="range" role="tab" aria-selected="false">Date Range</button>
+      <button type="button" class="tf-btn" data-tf="date" role="tab" aria-selected="false">Pick Date</button>
     </div>
 
     <!-- Custom Date Range Picker (Home & Insights) -->
@@ -164,6 +163,27 @@
         <button type="button" class="note-chip" data-tf-preset="14">Last 14 Days</button>
         <button type="button" class="note-chip" data-tf-preset="30">Last 30 Days</button>
         <button type="button" class="note-chip" data-tf-preset="prevMonth">Last Month</button>
+      </div>
+    </div>
+
+    <!-- Single-Day Stepper & Direct Date Picker (Home & Insights) -->
+    <div class="date-range-panel day-picker-panel hidden" id="timeframeDayPanel" aria-label="Pick or step by date">
+      <div class="day-stepper-row">
+        <button type="button" class="day-step-btn" id="tfDayPrevBtn" aria-label="Previous day" title="Previous day">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+        <input type="date" id="tfDayInput" class="text-input date-range-input day-stepper-input" aria-label="Select date" />
+        <button type="button" class="day-step-btn" id="tfDayNextBtn" aria-label="Next day" title="Next day">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>
+      <div class="day-stepper-meta">
+        <span class="muted-small" id="tfDayLabel">Yesterday</span>
+        <button type="button" class="text-link-btn" id="tfDayTodayBtn">Jump to Today</button>
       </div>
     </div>
 
@@ -482,11 +502,10 @@
           <div class="segmented history-scope-toggle" role="group" aria-label="History date range">
             <button type="button" class="seg-btn active" data-history-scope="all">All Time</button>
             <button type="button" class="seg-btn" data-history-scope="daily">Today</button>
-            <button type="button" class="seg-btn" data-history-scope="yesterday">Yesterday</button>
-            <button type="button" class="seg-btn" data-history-scope="dayBefore">Day Before Yesterday</button>
             <button type="button" class="seg-btn" data-history-scope="weekly">7 Days</button>
             <button type="button" class="seg-btn" data-history-scope="monthly">Month</button>
             <button type="button" class="seg-btn" data-history-scope="range">Date Range</button>
+            <button type="button" class="seg-btn" data-history-scope="date">Pick Date</button>
           </div>
 
           <!-- History Custom Date Range Picker -->
@@ -507,6 +526,27 @@
               <button type="button" class="note-chip" data-hist-preset="14">Last 14 Days</button>
               <button type="button" class="note-chip" data-hist-preset="30">Last 30 Days</button>
               <button type="button" class="note-chip" data-hist-preset="prevMonth">Last Month</button>
+            </div>
+          </div>
+
+          <!-- History Single-Day Stepper & Direct Date Picker -->
+          <div class="date-range-panel day-picker-panel hidden" id="historyDayPanel" aria-label="Pick or step history date">
+            <div class="day-stepper-row">
+              <button type="button" class="day-step-btn" id="histDayPrevBtn" aria-label="Previous day" title="Previous day">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </button>
+              <input type="date" id="histDayInput" class="text-input date-range-input day-stepper-input" aria-label="Select history date" />
+              <button type="button" class="day-step-btn" id="histDayNextBtn" aria-label="Next day" title="Next day">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="day-stepper-meta">
+              <span class="muted-small" id="histDayLabel">Yesterday</span>
+              <button type="button" class="text-link-btn" id="histDayTodayBtn">Jump to Today</button>
             </div>
           </div>
 

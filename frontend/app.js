@@ -91,12 +91,14 @@ const state = {
   lastSyncError: '',
   theme: 'dark', // 'dark' | 'light'
   uiStyle: '3d', // '3d' | 'classic'
-  timeframe: 'daily', // 'daily' | 'yesterday' | 'dayBefore' | 'weekly' | 'monthly' | 'all' | 'range'
+  timeframe: 'daily', // 'daily' | 'weekly' | 'monthly' | 'all' | 'range' | 'date'
   rangeStart: '',
   rangeEnd: '',
-  historyScope: 'all', // 'all' | 'daily' | 'yesterday' | 'dayBefore' | 'weekly' | 'monthly' | 'range'
+  pickedDate: '',
+  historyScope: 'all', // 'all' | 'daily' | 'weekly' | 'monthly' | 'range' | 'date'
   historyRangeStart: '',
   historyRangeEnd: '',
+  historyPickedDate: '',
   activeView: 'dashboard',
   entryMode: 'expense',
   entrySavingsAction: 'deposit', // 'deposit' | 'withdraw'
@@ -662,10 +664,58 @@ function diffDaysInclusive(startStr, endStr) {
 function ensureDefaultDateRanges() {
   const today = getTodayStr();
   const weekAgo = shiftDateStr(today, -6);
+  const yesterday = shiftDateStr(today, -1);
   if (!state.rangeStart) state.rangeStart = weekAgo;
   if (!state.rangeEnd) state.rangeEnd = today;
+  if (!state.pickedDate) state.pickedDate = yesterday;
   if (!state.historyRangeStart) state.historyRangeStart = weekAgo;
   if (!state.historyRangeEnd) state.historyRangeEnd = today;
+  if (!state.historyPickedDate) state.historyPickedDate = yesterday;
+}
+
+function getPickedDateMeta(dateStr) {
+  const today = getTodayStr();
+  const clean = normalizeDateStr(dateStr || shiftDateStr(today, -1));
+  if (clean === today) {
+    return { date: clean, label: 'TODAY', caption: `Today · ${formatShortDate(clean)}` };
+  }
+  if (clean === shiftDateStr(today, -1)) {
+    return { date: clean, label: 'YESTERDAY', caption: `Yesterday · ${formatShortDate(clean)}` };
+  }
+  if (clean === shiftDateStr(today, -2)) {
+    return { date: clean, label: 'DAY BEFORE YESTERDAY', caption: `Day Before Yesterday · ${formatShortDate(clean)}` };
+  }
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const includeYear = clean.slice(0, 4) !== today.slice(0, 4);
+  const caption = dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(includeYear ? { year: 'numeric' } : {}),
+  });
+  return { date: clean, label: 'SELECTED DATE', caption };
+}
+
+function syncDayPanelUI(panelSel, inputSel, labelSel, nextBtnSel, todayBtnSel, isVisible, dateVal) {
+  const panel = $(panelSel);
+  if (!panel) return;
+  panel.classList.toggle('hidden', !isVisible);
+  if (!isVisible) return;
+
+  const today = getTodayStr();
+  const meta = getPickedDateMeta(dateVal);
+  const inputEl = $(inputSel);
+  if (inputEl && inputEl.value !== meta.date) inputEl.value = meta.date;
+
+  const labelEl = $(labelSel);
+  if (labelEl) labelEl.textContent = meta.caption;
+
+  const nextBtn = $(nextBtnSel);
+  if (nextBtn) nextBtn.disabled = meta.date >= today;
+
+  const todayBtn = $(todayBtnSel);
+  if (todayBtn) todayBtn.classList.toggle('hidden', meta.date === today);
 }
 
 function resolveRangePreset(preset) {
@@ -702,7 +752,12 @@ function syncRangePanelUI(panelSel, startInputSel, endInputSel, presetsSel, pres
   }
 }
 
-function getTimeframeBounds(tf, customStart = state.rangeStart, customEnd = state.rangeEnd) {
+function getTimeframeBounds(
+  tf,
+  customStart = state.rangeStart,
+  customEnd = state.rangeEnd,
+  customDate = state.pickedDate
+) {
   const today = getTodayStr();
   if (tf === 'daily') {
     return {
@@ -714,26 +769,16 @@ function getTimeframeBounds(tf, customStart = state.rangeStart, customEnd = stat
       avgBasis: 'Today total',
     };
   }
-  if (tf === 'yesterday') {
-    const yest = shiftDateStr(today, -1);
+  if (tf === 'date') {
+    const meta = getPickedDateMeta(customDate);
+    const includeYear = meta.date.slice(0, 4) !== today.slice(0, 4);
     return {
-      start: yest,
-      end: yest,
-      label: 'YESTERDAY',
-      rangeText: formatShortDate(yest),
+      start: meta.date,
+      end: meta.date,
+      label: meta.label,
+      rangeText: formatRangeEndpoint(meta.date, includeYear),
       avgDivisor: 1,
-      avgBasis: 'Yesterday total',
-    };
-  }
-  if (tf === 'dayBefore') {
-    const dayBefore = shiftDateStr(today, -2);
-    return {
-      start: dayBefore,
-      end: dayBefore,
-      label: 'DAY BEFORE YESTERDAY',
-      rangeText: formatShortDate(dayBefore),
-      avgDivisor: 1,
-      avgBasis: '2 days ago total',
+      avgBasis: `${formatShortDate(meta.date)} total`,
     };
   }
   if (tf === 'range') {
@@ -1559,8 +1604,9 @@ function computeMotivation(stats, targetStatus) {
     return { tag: "TODAY'S FOCUS", line: 'Doing great. Spending perfect.', badge: 'ON TRACK', tone: 'ok' };
   }
 
-  if (state.timeframe === 'yesterday' || state.timeframe === 'dayBefore') {
-    const tag = state.timeframe === 'yesterday' ? "YESTERDAY'S RECAP" : '2 DAYS AGO RECAP';
+  if (state.timeframe === 'date') {
+    const meta = getPickedDateMeta(state.pickedDate);
+    const tag = `${meta.label} · RECAP`;
     if (totalSpent === 0 && totalIncome <= 0) {
       return { tag, line: 'No debit or credit logged.', badge: 'QUIET', tone: 'neutral' };
     }
@@ -1639,17 +1685,25 @@ function computeMotivation(stats, targetStatus) {
 
 function renderDashboard() {
   ensureDefaultDateRanges();
-  const showTfPanel =
-    state.timeframe === 'range' && state.activeView !== 'history' && state.activeView !== 'savings';
+  const showTf = state.activeView !== 'history' && state.activeView !== 'savings';
   syncRangePanelUI(
     '#timeframeRangePanel',
     '#tfRangeStart',
     '#tfRangeEnd',
     '#tfRangePresets',
     'data-tf-preset',
-    showTfPanel,
+    showTf && state.timeframe === 'range',
     state.rangeStart,
     state.rangeEnd
+  );
+  syncDayPanelUI(
+    '#timeframeDayPanel',
+    '#tfDayInput',
+    '#tfDayLabel',
+    '#tfDayNextBtn',
+    '#tfDayTodayBtn',
+    showTf && state.timeframe === 'date',
+    state.pickedDate
   );
 
   const stats = computePeriodStats();
@@ -1745,8 +1799,8 @@ function renderDashboard() {
       $('#spendRatioText').textContent =
         state.timeframe === 'daily' ? 'No activity logged today' : 'No activity logged this week';
     }
-  } else if (state.timeframe === 'yesterday' || state.timeframe === 'dayBefore') {
-    const dayDesc = state.timeframe === 'yesterday' ? 'yesterday' : 'day before yesterday';
+  } else if (state.timeframe === 'date') {
+    const dayDesc = formatShortDate(bounds.start);
     $('#spendRatioText').textContent =
       totalIncome > 0
         ? `${ratioPct}% of credit spent`
@@ -2065,18 +2119,7 @@ function buildTrendSeries() {
   });
 
   const points = [];
-  if (
-    state.timeframe === 'daily' ||
-    state.timeframe === 'weekly' ||
-    state.timeframe === 'yesterday' ||
-    state.timeframe === 'dayBefore'
-  ) {
-    const focusDate =
-      state.timeframe === 'yesterday'
-        ? shiftDateStr(today, -1)
-        : state.timeframe === 'dayBefore'
-        ? shiftDateStr(today, -2)
-        : today;
+  if (state.timeframe === 'daily' || state.timeframe === 'weekly') {
     for (let offset = -6; offset <= 0; offset++) {
       const dateStr = shiftDateStr(today, offset);
       points.push({
@@ -2084,7 +2127,19 @@ function buildTrendSeries() {
         label: offset === 0 ? 'Today' : formatShortDate(dateStr),
         tooltipLabel: formatShortDate(dateStr),
         value: dailyTotals[dateStr] || 0,
-        isFocus: state.timeframe === 'weekly' || dateStr === focusDate,
+        isFocus: state.timeframe === 'weekly' || offset === 0,
+      });
+    }
+  } else if (state.timeframe === 'date') {
+    const focusDate = getPickedDateMeta(state.pickedDate).date;
+    for (let offset = -6; offset <= 0; offset++) {
+      const dateStr = shiftDateStr(focusDate, offset);
+      points.push({
+        date: dateStr,
+        label: dateStr === today ? 'Today' : formatShortDate(dateStr),
+        tooltipLabel: formatShortDate(dateStr),
+        value: dailyTotals[dateStr] || 0,
+        isFocus: offset === 0,
       });
     }
   } else if (state.timeframe === 'range') {
@@ -2221,10 +2276,9 @@ function renderTrendChart() {
   empty.classList.add('hidden');
   if (state.timeframe === 'daily') {
     $('#trendSelectedInfo').textContent = 'Today vs. last 7 days';
-  } else if (state.timeframe === 'yesterday') {
-    $('#trendSelectedInfo').textContent = 'Yesterday vs. last 7 days';
-  } else if (state.timeframe === 'dayBefore') {
-    $('#trendSelectedInfo').textContent = 'Day before yesterday vs. last 7 days';
+  } else if (state.timeframe === 'date') {
+    const meta = getPickedDateMeta(state.pickedDate);
+    $('#trendSelectedInfo').textContent = `${formatShortDate(meta.date)} vs. prior 7 days`;
   } else if (state.timeframe === 'weekly') {
     $('#trendSelectedInfo').textContent = '7-day daily spending';
   } else if (state.timeframe === 'range') {
@@ -2619,6 +2673,8 @@ function getHistoryScopeMeta() {
   const bounds =
     state.historyScope === 'range'
       ? getTimeframeBounds('range', state.historyRangeStart, state.historyRangeEnd)
+      : state.historyScope === 'date'
+      ? getTimeframeBounds('date', state.historyRangeStart, state.historyRangeEnd, state.historyPickedDate)
       : getTimeframeBounds(state.historyScope);
   return { label: bounds.rangeText, bounds };
 }
@@ -2641,6 +2697,15 @@ function renderHistory() {
     state.historyScope === 'range',
     state.historyRangeStart,
     state.historyRangeEnd
+  );
+  syncDayPanelUI(
+    '#historyDayPanel',
+    '#histDayInput',
+    '#histDayLabel',
+    '#histDayNextBtn',
+    '#histDayTodayBtn',
+    state.historyScope === 'date',
+    state.historyPickedDate
   );
 
   $('#clearHistorySearchBtn').classList.toggle('hidden', !state.historySearch);
@@ -3597,6 +3662,10 @@ function switchView(viewName) {
   if (tfRangePanel) {
     tfRangePanel.classList.toggle('hidden', !showTf || state.timeframe !== 'range');
   }
+  const tfDayPanel = $('#timeframeDayPanel');
+  if (tfDayPanel) {
+    tfDayPanel.classList.toggle('hidden', !showTf || state.timeframe !== 'date');
+  }
   $$('.nav-btn').forEach((btn) => {
     const active = btn.dataset.nav === viewName;
     btn.classList.toggle('active', active);
@@ -3764,10 +3833,12 @@ function bindEvents() {
   $('#seeAllHistoryBtn').addEventListener('click', () => {
     haptic('tap');
     state.historyScope = state.timeframe;
+    ensureDefaultDateRanges();
     if (state.timeframe === 'range') {
-      ensureDefaultDateRanges();
       state.historyRangeStart = state.rangeStart;
       state.historyRangeEnd = state.rangeEnd;
+    } else if (state.timeframe === 'date') {
+      state.historyPickedDate = state.pickedDate;
     }
     renderHistory();
     switchView('history');
@@ -3907,6 +3978,66 @@ function bindEvents() {
     () => renderHistory()
   );
 
+  // Single-Day Stepper & Direct Date Picker (Home/Insights & History)
+  const bindDayStepperControls = (prevSel, nextSel, inputSel, todaySel, getDate, setDate, onUpdate) => {
+    const prevBtn = $(prevSel);
+    const nextBtn = $(nextSel);
+    const dateInput = $(inputSel);
+    const todayBtn = $(todaySel);
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        haptic('tap');
+        setDate(shiftDateStr(getPickedDateMeta(getDate()).date, -1));
+        onUpdate();
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        const today = getTodayStr();
+        const cur = getPickedDateMeta(getDate()).date;
+        if (cur >= today) return;
+        haptic('tap');
+        const next = shiftDateStr(cur, 1);
+        setDate(next > today ? today : next);
+        onUpdate();
+      });
+    }
+    if (dateInput) {
+      dateInput.addEventListener('change', (e) => {
+        if (!e.target.value) return;
+        setDate(normalizeDateStr(e.target.value));
+        onUpdate();
+      });
+    }
+    if (todayBtn) {
+      todayBtn.addEventListener('click', () => {
+        haptic('tap');
+        setDate(getTodayStr());
+        onUpdate();
+      });
+    }
+  };
+
+  bindDayStepperControls(
+    '#tfDayPrevBtn',
+    '#tfDayNextBtn',
+    '#tfDayInput',
+    '#tfDayTodayBtn',
+    () => state.pickedDate,
+    (v) => { state.pickedDate = v; },
+    () => renderAll()
+  );
+
+  bindDayStepperControls(
+    '#histDayPrevBtn',
+    '#histDayNextBtn',
+    '#histDayInput',
+    '#histDayTodayBtn',
+    () => state.historyPickedDate,
+    (v) => { state.historyPickedDate = v; },
+    () => renderHistory()
+  );
+
   // Chart Type Toggles & Drilldown
   $$('[data-cat-chart]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3925,10 +4056,12 @@ function bindEvents() {
     state.historyTypeFilter = 'expense';
     state.historyCategoryFilter = item.category;
     state.historyScope = state.timeframe;
+    ensureDefaultDateRanges();
     if (state.timeframe === 'range') {
-      ensureDefaultDateRanges();
       state.historyRangeStart = state.rangeStart;
       state.historyRangeEnd = state.rangeEnd;
+    } else if (state.timeframe === 'date') {
+      state.historyPickedDate = state.pickedDate;
     }
     $$('[data-type-filter]').forEach((b) => b.classList.toggle('active', b.dataset.typeFilter === 'expense'));
     renderHistory();
