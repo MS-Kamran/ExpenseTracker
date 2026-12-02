@@ -137,10 +137,34 @@
 
     <!-- Timeframe Selector (Home & Insights) -->
     <div class="timeframe-bar" id="timeframeBar" role="tablist" aria-label="Timeframe filter">
-      <button type="button" class="tf-btn active" data-tf="daily" role="tab" aria-selected="true">Daily</button>
+      <button type="button" class="tf-btn active" data-tf="daily" role="tab" aria-selected="true">Today</button>
+      <button type="button" class="tf-btn" data-tf="yesterday" role="tab" aria-selected="false">Yesterday</button>
+      <button type="button" class="tf-btn" data-tf="dayBefore" role="tab" aria-selected="false">Day Before Yesterday</button>
       <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">Weekly</button>
       <button type="button" class="tf-btn" data-tf="monthly" role="tab" aria-selected="false">Monthly</button>
       <button type="button" class="tf-btn" data-tf="all" role="tab" aria-selected="false">All</button>
+      <button type="button" class="tf-btn" data-tf="range" role="tab" aria-selected="false">Date Range</button>
+    </div>
+
+    <!-- Custom Date Range Picker (Home & Insights) -->
+    <div class="date-range-panel hidden" id="timeframeRangePanel" aria-label="Custom date range filter">
+      <div class="date-range-inputs">
+        <label class="date-range-field">
+          <span class="label-muted">FROM</span>
+          <input type="date" id="tfRangeStart" class="text-input date-range-input" />
+        </label>
+        <span class="date-range-sep" aria-hidden="true">→</span>
+        <label class="date-range-field">
+          <span class="label-muted">TO</span>
+          <input type="date" id="tfRangeEnd" class="text-input date-range-input" />
+        </label>
+      </div>
+      <div class="date-range-presets" id="tfRangePresets">
+        <button type="button" class="note-chip" data-tf-preset="3">Last 3 Days</button>
+        <button type="button" class="note-chip" data-tf-preset="14">Last 14 Days</button>
+        <button type="button" class="note-chip" data-tf-preset="30">Last 30 Days</button>
+        <button type="button" class="note-chip" data-tf-preset="prevMonth">Last Month</button>
+      </div>
     </div>
 
     <!-- Main Views -->
@@ -162,11 +186,11 @@
 
           <div class="hero-inline-metrics">
             <div class="hero-metric-pill income">
-              <span class="label-muted">PLUS (+)</span>
+              <span class="label-muted">CREDIT (+)</span>
               <strong id="heroQuickIncome">+৳0</strong>
             </div>
             <div class="hero-metric-pill spent">
-              <span class="label-muted">MINUS (−)</span>
+              <span class="label-muted">DEBIT (−)</span>
               <strong id="heroQuickSpent">−৳0</strong>
             </div>
           </div>
@@ -457,9 +481,33 @@
           <!-- Scope Switcher (Defaults to All Time so history is always visible!) -->
           <div class="segmented history-scope-toggle" role="group" aria-label="History date range">
             <button type="button" class="seg-btn active" data-history-scope="all">All Time</button>
-            <button type="button" class="seg-btn" data-history-scope="monthly">Month</button>
-            <button type="button" class="seg-btn" data-history-scope="weekly">7 Days</button>
             <button type="button" class="seg-btn" data-history-scope="daily">Today</button>
+            <button type="button" class="seg-btn" data-history-scope="yesterday">Yesterday</button>
+            <button type="button" class="seg-btn" data-history-scope="dayBefore">Day Before Yesterday</button>
+            <button type="button" class="seg-btn" data-history-scope="weekly">7 Days</button>
+            <button type="button" class="seg-btn" data-history-scope="monthly">Month</button>
+            <button type="button" class="seg-btn" data-history-scope="range">Date Range</button>
+          </div>
+
+          <!-- History Custom Date Range Picker -->
+          <div class="date-range-panel hidden" id="historyRangePanel" aria-label="History custom date range">
+            <div class="date-range-inputs">
+              <label class="date-range-field">
+                <span class="label-muted">FROM</span>
+                <input type="date" id="histRangeStart" class="text-input date-range-input" />
+              </label>
+              <span class="date-range-sep" aria-hidden="true">→</span>
+              <label class="date-range-field">
+                <span class="label-muted">TO</span>
+                <input type="date" id="histRangeEnd" class="text-input date-range-input" />
+              </label>
+            </div>
+            <div class="date-range-presets" id="histRangePresets">
+              <button type="button" class="note-chip" data-hist-preset="3">Last 3 Days</button>
+              <button type="button" class="note-chip" data-hist-preset="14">Last 14 Days</button>
+              <button type="button" class="note-chip" data-hist-preset="30">Last 30 Days</button>
+              <button type="button" class="note-chip" data-hist-preset="prevMonth">Last Month</button>
+            </div>
           </div>
 
           <div class="segmented history-type-toggle" role="group" aria-label="Transaction type filter">
@@ -491,15 +539,15 @@
           </div>
 
           <div class="history-summary-strip hidden" id="historySummaryStrip">
-            <div class="hist-sum-item">
-              <span class="label-muted" id="historySumInLabel">IN</span>
+            <div class="hist-sum-item income">
+              <span class="label-muted" id="historySumInLabel">CREDIT (+)</span>
               <strong id="historySumIncome">+৳0</strong>
             </div>
-            <div class="hist-sum-item">
-              <span class="label-muted" id="historySumOutLabel">OUT</span>
+            <div class="hist-sum-item spent">
+              <span class="label-muted" id="historySumOutLabel">DEBIT (−)</span>
               <strong id="historySumExpense">−৳0</strong>
             </div>
-            <div class="hist-sum-item">
+            <div class="hist-sum-item net">
               <span class="label-muted" id="historySumNetLabel">NET</span>
               <strong id="historySumNet">৳0</strong>
             </div>

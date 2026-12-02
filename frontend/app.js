@@ -91,8 +91,12 @@ const state = {
   lastSyncError: '',
   theme: 'dark', // 'dark' | 'light'
   uiStyle: '3d', // '3d' | 'classic'
-  timeframe: 'daily', // Opens on Daily Spending by default
-  historyScope: 'all', // 'all' | 'monthly' | 'weekly' | 'daily'
+  timeframe: 'daily', // 'daily' | 'yesterday' | 'dayBefore' | 'weekly' | 'monthly' | 'all' | 'range'
+  rangeStart: '',
+  rangeEnd: '',
+  historyScope: 'all', // 'all' | 'daily' | 'yesterday' | 'dayBefore' | 'weekly' | 'monthly' | 'range'
+  historyRangeStart: '',
+  historyRangeEnd: '',
   activeView: 'dashboard',
   entryMode: 'expense',
   entrySavingsAction: 'deposit', // 'deposit' | 'withdraw'
@@ -243,6 +247,7 @@ function formatGroupDateHeader(dateStr) {
   const today = getTodayStr();
   if (dateStr === today) return `Today · ${formatShortDate(dateStr)}`;
   if (dateStr === shiftDateStr(today, -1)) return `Yesterday · ${formatShortDate(dateStr)}`;
+  if (dateStr === shiftDateStr(today, -2)) return `Day Before Yesterday · ${formatShortDate(dateStr)}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || 'Unknown Date';
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
@@ -654,7 +659,50 @@ function diffDaysInclusive(startStr, endStr) {
   return Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
 }
 
-function getTimeframeBounds(tf) {
+function ensureDefaultDateRanges() {
+  const today = getTodayStr();
+  const weekAgo = shiftDateStr(today, -6);
+  if (!state.rangeStart) state.rangeStart = weekAgo;
+  if (!state.rangeEnd) state.rangeEnd = today;
+  if (!state.historyRangeStart) state.historyRangeStart = weekAgo;
+  if (!state.historyRangeEnd) state.historyRangeEnd = today;
+}
+
+function resolveRangePreset(preset) {
+  const today = getTodayStr();
+  if (preset === 'prevMonth') {
+    const [y, m] = today.split('-').map(Number);
+    const prevEnd = new Date(y, m - 1, 0);
+    const py = prevEnd.getFullYear();
+    const pm = String(prevEnd.getMonth() + 1).padStart(2, '0');
+    const pd = String(prevEnd.getDate()).padStart(2, '0');
+    return { start: `${py}-${pm}-01`, end: `${py}-${pm}-${pd}` };
+  }
+  const days = Math.max(1, Number(preset) || 7);
+  return { start: shiftDateStr(today, -(days - 1)), end: today };
+}
+
+function syncRangePanelUI(panelSel, startInputSel, endInputSel, presetsSel, presetAttr, isVisible, startVal, endVal) {
+  const panel = $(panelSel);
+  if (!panel) return;
+  panel.classList.toggle('hidden', !isVisible);
+  if (!isVisible) return;
+
+  const startEl = $(startInputSel);
+  const endEl = $(endInputSel);
+  if (startEl && startEl.value !== startVal) startEl.value = startVal;
+  if (endEl && endEl.value !== endVal) endEl.value = endVal;
+
+  const presetsEl = $(presetsSel);
+  if (presetsEl) {
+    presetsEl.querySelectorAll(`[${presetAttr}]`).forEach((btn) => {
+      const { start, end } = resolveRangePreset(btn.getAttribute(presetAttr));
+      btn.classList.toggle('active', start === startVal && end === endVal);
+    });
+  }
+}
+
+function getTimeframeBounds(tf, customStart = state.rangeStart, customEnd = state.rangeEnd) {
   const today = getTodayStr();
   if (tf === 'daily') {
     return {
@@ -664,6 +712,51 @@ function getTimeframeBounds(tf) {
       rangeText: formatShortDate(today),
       avgDivisor: 1,
       avgBasis: 'Today total',
+    };
+  }
+  if (tf === 'yesterday') {
+    const yest = shiftDateStr(today, -1);
+    return {
+      start: yest,
+      end: yest,
+      label: 'YESTERDAY',
+      rangeText: formatShortDate(yest),
+      avgDivisor: 1,
+      avgBasis: 'Yesterday total',
+    };
+  }
+  if (tf === 'dayBefore') {
+    const dayBefore = shiftDateStr(today, -2);
+    return {
+      start: dayBefore,
+      end: dayBefore,
+      label: 'DAY BEFORE YESTERDAY',
+      rangeText: formatShortDate(dayBefore),
+      avgDivisor: 1,
+      avgBasis: '2 days ago total',
+    };
+  }
+  if (tf === 'range') {
+    let start = normalizeDateStr(customStart || shiftDateStr(today, -6));
+    let end = normalizeDateStr(customEnd || today);
+    if (start > end) {
+      [start, end] = [end, start];
+    }
+    const spanDays = diffDaysInclusive(start, end);
+    const currentYear = today.slice(0, 4);
+    const includeYear = start.slice(0, 4) !== end.slice(0, 4) || start.slice(0, 4) !== currentYear;
+    const rangeText =
+      start === end
+        ? formatRangeEndpoint(start, includeYear)
+        : `${formatRangeEndpoint(start, includeYear)} – ${formatRangeEndpoint(end, includeYear)}`;
+
+    return {
+      start,
+      end,
+      label: 'DATE RANGE',
+      rangeText,
+      avgDivisor: spanDays,
+      avgBasis: `${spanDays} day${spanDays > 1 ? 's' : ''} range`,
     };
   }
   if (tf === 'weekly') {
@@ -1466,6 +1559,33 @@ function computeMotivation(stats, targetStatus) {
     return { tag: "TODAY'S FOCUS", line: 'Doing great. Spending perfect.', badge: 'ON TRACK', tone: 'ok' };
   }
 
+  if (state.timeframe === 'yesterday' || state.timeframe === 'dayBefore') {
+    const tag = state.timeframe === 'yesterday' ? "YESTERDAY'S RECAP" : '2 DAYS AGO RECAP';
+    if (totalSpent === 0 && totalIncome <= 0) {
+      return { tag, line: 'No debit or credit logged.', badge: 'QUIET', tone: 'neutral' };
+    }
+    if (totalSpent === 0 && totalIncome > 0) {
+      return { tag, line: 'Zero debit. All credit kept.', badge: 'SAVED', tone: 'ok' };
+    }
+    if (net < 0) {
+      return { tag, line: 'Debit exceeded credit.', badge: 'DEFICIT', tone: 'danger' };
+    }
+    return { tag, line: 'Positive credit-to-debit balance.', badge: 'SURPLUS', tone: 'ok' };
+  }
+
+  if (state.timeframe === 'range') {
+    if (totalSpent === 0 && totalIncome <= 0) {
+      return { tag: 'RANGE SUMMARY', line: 'No debit or credit in range.', badge: 'EMPTY', tone: 'neutral' };
+    }
+    if (net < 0) {
+      return { tag: 'RANGE SUMMARY', line: 'Debit exceeded credit in range.', badge: 'DEFICIT', tone: 'danger' };
+    }
+    if (totalSpent === 0 && totalIncome > 0) {
+      return { tag: 'RANGE SUMMARY', line: 'Pure credit. Zero spending.', badge: 'ELITE', tone: 'ok' };
+    }
+    return { tag: 'RANGE SUMMARY', line: 'Credit stayed ahead of debit.', badge: 'SURPLUS', tone: 'ok' };
+  }
+
   if (state.timeframe === 'weekly') {
     if (totalSpent === 0 && totalIncome <= 0) {
       return { tag: 'WEEKLY FOCUS', line: 'Clean week. Stay sharp.', badge: 'READY', tone: 'neutral' };
@@ -1518,6 +1638,20 @@ function computeMotivation(stats, targetStatus) {
 }
 
 function renderDashboard() {
+  ensureDefaultDateRanges();
+  const showTfPanel =
+    state.timeframe === 'range' && state.activeView !== 'history' && state.activeView !== 'savings';
+  syncRangePanelUI(
+    '#timeframeRangePanel',
+    '#tfRangeStart',
+    '#tfRangeEnd',
+    '#tfRangePresets',
+    'data-tf-preset',
+    showTfPanel,
+    state.rangeStart,
+    state.rangeEnd
+  );
+
   const stats = computePeriodStats();
   const targetStatus = computeMonthlyTargetStatus();
   applyTargetAlertTheme(targetStatus);
@@ -1611,6 +1745,22 @@ function renderDashboard() {
       $('#spendRatioText').textContent =
         state.timeframe === 'daily' ? 'No activity logged today' : 'No activity logged this week';
     }
+  } else if (state.timeframe === 'yesterday' || state.timeframe === 'dayBefore') {
+    const dayDesc = state.timeframe === 'yesterday' ? 'yesterday' : 'day before yesterday';
+    $('#spendRatioText').textContent =
+      totalIncome > 0
+        ? `${ratioPct}% of credit spent`
+        : totalSpent > 0
+        ? `Debit ${formatBDT(totalSpent)} · No credit logged`
+        : `No activity logged for ${dayDesc}`;
+  } else if (state.timeframe === 'range') {
+    const daySpan = `${bounds.avgDivisor} day${bounds.avgDivisor > 1 ? 's' : ''}`;
+    $('#spendRatioText').textContent =
+      totalIncome > 0
+        ? `${ratioPct}% of credit spent · ${daySpan}`
+        : totalSpent > 0
+        ? `Debit ${formatBDT(totalSpent)} · ${daySpan}`
+        : `No activity in selected range (${daySpan})`;
   } else if (state.timeframe === 'all') {
     $('#spendRatioText').textContent =
       totalIncome > 0
@@ -1915,7 +2065,18 @@ function buildTrendSeries() {
   });
 
   const points = [];
-  if (state.timeframe === 'daily' || state.timeframe === 'weekly') {
+  if (
+    state.timeframe === 'daily' ||
+    state.timeframe === 'weekly' ||
+    state.timeframe === 'yesterday' ||
+    state.timeframe === 'dayBefore'
+  ) {
+    const focusDate =
+      state.timeframe === 'yesterday'
+        ? shiftDateStr(today, -1)
+        : state.timeframe === 'dayBefore'
+        ? shiftDateStr(today, -2)
+        : today;
     for (let offset = -6; offset <= 0; offset++) {
       const dateStr = shiftDateStr(today, offset);
       points.push({
@@ -1923,8 +2084,54 @@ function buildTrendSeries() {
         label: offset === 0 ? 'Today' : formatShortDate(dateStr),
         tooltipLabel: formatShortDate(dateStr),
         value: dailyTotals[dateStr] || 0,
-        isFocus: state.timeframe === 'weekly' || offset === 0,
+        isFocus: state.timeframe === 'weekly' || dateStr === focusDate,
       });
+    }
+  } else if (state.timeframe === 'range') {
+    const bounds = getTimeframeBounds('range');
+    const spanDays = diffDaysInclusive(bounds.start, bounds.end);
+    if (spanDays > 62) {
+      const monthlyTotals = {};
+      state.expenses.forEach((e) => {
+        const d = normalizeDateStr(e.date);
+        if (d < bounds.start || d > bounds.end) return;
+        const m = d.slice(0, 7);
+        monthlyTotals[m] = (monthlyTotals[m] || 0) + (Number(e.amount) || 0);
+      });
+      const [startY, startM] = bounds.start.slice(0, 7).split('-').map(Number);
+      const [endY, endM] = bounds.end.slice(0, 7).split('-').map(Number);
+      const spansMultipleYears = startY !== endY;
+      let y = startY;
+      let m = startM;
+      while (y < endY || (y === endY && m <= endM)) {
+        const key = `${y}-${String(m).padStart(2, '0')}`;
+        const dt = new Date(y, m - 1, 1);
+        const shortMonth = dt.toLocaleDateString('en-US', { month: 'short' });
+        const fullLabel = dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+        points.push({
+          date: key,
+          label: spansMultipleYears ? `${shortMonth} '${String(y).slice(-2)}` : shortMonth,
+          tooltipLabel: fullLabel,
+          value: monthlyTotals[key] || 0,
+          isFocus: true,
+        });
+        m += 1;
+        if (m > 12) {
+          m = 1;
+          y += 1;
+        }
+      }
+    } else {
+      for (let i = 0; i < spanDays; i++) {
+        const dateStr = shiftDateStr(bounds.start, i);
+        points.push({
+          date: dateStr,
+          label: formatShortDate(dateStr),
+          tooltipLabel: formatShortDate(dateStr),
+          value: dailyTotals[dateStr] || 0,
+          isFocus: true,
+        });
+      }
     }
   } else if (state.timeframe === 'all') {
     const sortedDates = Object.keys(dailyTotals).sort();
@@ -2014,8 +2221,15 @@ function renderTrendChart() {
   empty.classList.add('hidden');
   if (state.timeframe === 'daily') {
     $('#trendSelectedInfo').textContent = 'Today vs. last 7 days';
+  } else if (state.timeframe === 'yesterday') {
+    $('#trendSelectedInfo').textContent = 'Yesterday vs. last 7 days';
+  } else if (state.timeframe === 'dayBefore') {
+    $('#trendSelectedInfo').textContent = 'Day before yesterday vs. last 7 days';
   } else if (state.timeframe === 'weekly') {
     $('#trendSelectedInfo').textContent = '7-day daily spending';
+  } else if (state.timeframe === 'range') {
+    const bounds = getTimeframeBounds('range');
+    $('#trendSelectedInfo').textContent = `Spending trend · ${bounds.rangeText}`;
   } else if (state.timeframe === 'all') {
     $('#trendSelectedInfo').textContent = 'All-time spending trajectory';
   } else {
@@ -2398,10 +2612,14 @@ function renderSavingsView(targetStatus = computeMonthlyTargetStatus()) {
    -------------------------------------------------------------------------- */
 
 function getHistoryScopeMeta() {
+  ensureDefaultDateRanges();
   if (state.historyScope === 'all') {
     return { label: 'All Time', bounds: null };
   }
-  const bounds = getTimeframeBounds(state.historyScope);
+  const bounds =
+    state.historyScope === 'range'
+      ? getTimeframeBounds('range', state.historyRangeStart, state.historyRangeEnd)
+      : getTimeframeBounds(state.historyScope);
   return { label: bounds.rangeText, bounds };
 }
 
@@ -2413,6 +2631,17 @@ function renderHistory() {
   $$('[data-history-scope]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.historyScope === state.historyScope);
   });
+
+  syncRangePanelUI(
+    '#historyRangePanel',
+    '#histRangeStart',
+    '#histRangeEnd',
+    '#histRangePresets',
+    'data-hist-preset',
+    state.historyScope === 'range',
+    state.historyRangeStart,
+    state.historyRangeEnd
+  );
 
   $('#clearHistorySearchBtn').classList.toggle('hidden', !state.historySearch);
 
@@ -2479,9 +2708,39 @@ function renderHistory() {
   const empty = $('#historyEmpty');
   const summaryStrip = $('#historySummaryStrip');
 
+  let sumIn = 0;
+  let sumOut = 0;
+  const isSavFilter = state.historyTypeFilter === 'savings';
+  items.forEach((tx) => {
+    if (tx.type === 'savings') {
+      if (tx.savingsAction === 'withdraw') sumOut += tx.amount;
+      else sumIn += tx.amount;
+    } else if (tx.type === 'income') {
+      sumIn += tx.amount;
+    } else {
+      sumOut += tx.amount;
+    }
+  });
+  const sumNet = sumIn - sumOut;
+  if ($('#historySumInLabel')) {
+    $('#historySumInLabel').textContent = isSavFilter ? 'ADDED' : 'CREDIT (+)';
+    $('#historySumOutLabel').textContent = isSavFilter ? 'WITHDRAWN' : 'DEBIT (−)';
+    $('#historySumNetLabel').textContent = isSavFilter ? 'NET SAVED' : 'NET';
+  }
+  $('#historySumIncome').textContent = `+${formatBDT(sumIn)}`;
+  $('#historySumExpense').textContent = `−${formatBDT(sumOut)}`;
+  const sumNetEl = $('#historySumNet');
+  sumNetEl.textContent = items.length > 0 ? formatBDT(sumNet, { signed: true }) : formatBDT(0);
+  sumNetEl.classList.remove('surplus', 'deficit');
+  if (items.length > 0) {
+    sumNetEl.classList.add(sumNet >= 0 ? 'surplus' : 'deficit');
+  }
+
+  const showSummary = items.length > 0 || state.historyScope !== 'all';
+  summaryStrip.classList.toggle('hidden', !showSummary);
+
   if (items.length === 0) {
     list.innerHTML = '';
-    summaryStrip.classList.add('hidden');
     empty.classList.remove('hidden');
 
     const hasFilters =
@@ -2502,30 +2761,6 @@ function renderHistory() {
   }
 
   empty.classList.add('hidden');
-  summaryStrip.classList.remove('hidden');
-
-  let sumIn = 0;
-  let sumOut = 0;
-  const isSavFilter = state.historyTypeFilter === 'savings';
-  items.forEach((tx) => {
-    if (tx.type === 'savings') {
-      if (tx.savingsAction === 'withdraw') sumOut += tx.amount;
-      else sumIn += tx.amount;
-    } else if (tx.type === 'income') {
-      sumIn += tx.amount;
-    } else {
-      sumOut += tx.amount;
-    }
-  });
-  const sumNet = sumIn - sumOut;
-  if ($('#historySumInLabel')) {
-    $('#historySumInLabel').textContent = isSavFilter ? 'ADDED' : 'IN';
-    $('#historySumOutLabel').textContent = isSavFilter ? 'WITHDRAWN' : 'OUT';
-    $('#historySumNetLabel').textContent = isSavFilter ? 'NET SAVED' : 'NET';
-  }
-  $('#historySumIncome').textContent = `+${formatBDT(sumIn)}`;
-  $('#historySumExpense').textContent = `−${formatBDT(sumOut)}`;
-  $('#historySumNet').textContent = formatBDT(sumNet, { signed: true });
 
   // Group items by normalized date
   const groups = [];
@@ -3356,7 +3591,12 @@ function switchView(viewName) {
   $('#viewInsights').classList.toggle('active', viewName === 'insights');
   $('#viewSavings').classList.toggle('active', viewName === 'savings');
   $('#viewHistory').classList.toggle('active', viewName === 'history');
-  $('#timeframeBar').classList.toggle('hidden', viewName === 'history' || viewName === 'savings');
+  const showTf = viewName !== 'history' && viewName !== 'savings';
+  $('#timeframeBar').classList.toggle('hidden', !showTf);
+  const tfRangePanel = $('#timeframeRangePanel');
+  if (tfRangePanel) {
+    tfRangePanel.classList.toggle('hidden', !showTf || state.timeframe !== 'range');
+  }
   $$('.nav-btn').forEach((btn) => {
     const active = btn.dataset.nav === viewName;
     btn.classList.toggle('active', active);
@@ -3523,6 +3763,13 @@ function bindEvents() {
   });
   $('#seeAllHistoryBtn').addEventListener('click', () => {
     haptic('tap');
+    state.historyScope = state.timeframe;
+    if (state.timeframe === 'range') {
+      ensureDefaultDateRanges();
+      state.historyRangeStart = state.rangeStart;
+      state.historyRangeEnd = state.rangeEnd;
+    }
+    renderHistory();
     switchView('history');
   });
   $('#emptyLogBtn').addEventListener('click', () => {
@@ -3587,6 +3834,7 @@ function bindEvents() {
   $$('.tf-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       haptic('tap');
+      ensureDefaultDateRanges();
       state.timeframe = btn.dataset.tf;
       state.selectedCategoryIndex = null;
       $$('.tf-btn').forEach((b) => {
@@ -3594,9 +3842,70 @@ function bindEvents() {
         b.classList.toggle('active', active);
         b.setAttribute('aria-selected', String(active));
       });
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
       renderAll();
     });
   });
+
+  // Home & Insights Custom Date Range Controls
+  const bindDateRangeInputs = (startSel, endSel, presetsSel, presetAttr, getStart, setStart, getEnd, setEnd, onUpdate) => {
+    const startInput = $(startSel);
+    const endInput = $(endSel);
+    if (startInput) {
+      startInput.addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (!val) return;
+        setStart(val);
+        if (val > getEnd()) setEnd(val);
+        onUpdate();
+      });
+    }
+    if (endInput) {
+      endInput.addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (!val) return;
+        setEnd(val);
+        if (val < getStart()) setStart(val);
+        onUpdate();
+      });
+    }
+    const presetsEl = $(presetsSel);
+    if (presetsEl) {
+      presetsEl.querySelectorAll(`[${presetAttr}]`).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          haptic('tap');
+          const { start, end } = resolveRangePreset(btn.getAttribute(presetAttr));
+          setStart(start);
+          setEnd(end);
+          onUpdate();
+        });
+      });
+    }
+  };
+
+  bindDateRangeInputs(
+    '#tfRangeStart',
+    '#tfRangeEnd',
+    '#tfRangePresets',
+    'data-tf-preset',
+    () => state.rangeStart,
+    (v) => { state.rangeStart = v; },
+    () => state.rangeEnd,
+    (v) => { state.rangeEnd = v; },
+    () => renderAll()
+  );
+
+  bindDateRangeInputs(
+    '#histRangeStart',
+    '#histRangeEnd',
+    '#histRangePresets',
+    'data-hist-preset',
+    () => state.historyRangeStart,
+    (v) => { state.historyRangeStart = v; },
+    () => state.historyRangeEnd,
+    (v) => { state.historyRangeEnd = v; },
+    () => renderHistory()
+  );
 
   // Chart Type Toggles & Drilldown
   $$('[data-cat-chart]').forEach((btn) => {
@@ -3616,6 +3925,11 @@ function bindEvents() {
     state.historyTypeFilter = 'expense';
     state.historyCategoryFilter = item.category;
     state.historyScope = state.timeframe;
+    if (state.timeframe === 'range') {
+      ensureDefaultDateRanges();
+      state.historyRangeStart = state.rangeStart;
+      state.historyRangeEnd = state.rangeEnd;
+    }
     $$('[data-type-filter]').forEach((b) => b.classList.toggle('active', b.dataset.typeFilter === 'expense'));
     renderHistory();
     switchView('history');
@@ -3634,7 +3948,9 @@ function bindEvents() {
   $$('[data-history-scope]').forEach((btn) => {
     btn.addEventListener('click', () => {
       haptic('tap');
+      ensureDefaultDateRanges();
       state.historyScope = btn.dataset.historyScope;
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
       renderHistory();
     });
   });
