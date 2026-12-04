@@ -1,5 +1,5 @@
 /**
- * Ledger — Interactive Personal Expense Tracker PWA
+ * Hishab — Interactive Personal Expense, Income & Wallet Tracker PWA
  *
  * SETUP:
  *   1. Deploy /backend/Code.gs as a Google Apps Script Web App.
@@ -21,6 +21,15 @@ const CONFIG = {
     'Other',
   ],
   DEFAULT_INCOME_SOURCES: ['Salary', 'Freelance', 'Bonus', 'Business', 'Other'],
+  PAYMENT_METHODS: ['Cash', 'bKash', 'Nagad', 'Card', 'Bank Transfer', 'Other MFS'],
+  PAYMENT_SHORT_LABELS: {
+    Cash: 'Cash',
+    bKash: 'bKash',
+    Nagad: 'Nagad',
+    Card: 'Card',
+    'Bank Transfer': 'Bank',
+    'Other MFS': 'Other MFS',
+  },
   FALLBACK_EXPENSE_AMOUNTS: [50, 100, 200, 500, 1000],
   FALLBACK_INCOME_AMOUNTS: [5000, 10000, 25000, 50000],
   FALLBACK_SAVINGS_AMOUNTS: [500, 1000, 2000, 5000, 10000],
@@ -33,6 +42,7 @@ const STORAGE_KEYS = {
   TARGET: 'et_target_v1',
   THEME: 'et_theme_v1',
   UI_STYLE: 'et_ui_style_v1',
+  LAST_METHODS: 'hishab_last_methods_v1',
 };
 
 const TARGET_PRESETS = {
@@ -105,10 +115,15 @@ const state = {
   savingsFilter: 'all', // 'all' | 'deposit' | 'withdraw'
   selectedCategory: 'Food',
   selectedSource: 'Salary',
+  selectedExpenseMethod: 'Cash',
+  selectedIncomeMethod: 'Bank Transfer',
+  lastMethodsByContext: {},
+  walletMode: 'spent', // 'spent' | 'balance'
   categoryChartType: 'doughnut',
   trendChartType: 'bar',
   selectedCategoryIndex: null,
   historyTypeFilter: 'all',
+  historyMethodFilter: 'all',
   historyCategoryFilter: 'all',
   historySearch: '',
   activeRequests: 0,
@@ -175,6 +190,99 @@ function normalizeDateStr(raw) {
   return isoPrefix ? isoPrefix[1] : getTodayStr();
 }
 
+function normalizePaymentMethod(raw, fallback = '') {
+  const str = String(raw || '').trim();
+  if (!str) return fallback;
+  const lower = str.toLowerCase();
+  if (lower === 'cash') return 'Cash';
+  if (lower === 'bkash') return 'bKash';
+  if (lower === 'nagad') return 'Nagad';
+  if (lower === 'card') return 'Card';
+  if (lower === 'bank transfer' || lower === 'bank') return 'Bank Transfer';
+  if (lower === 'other mfs' || lower === 'mfs' || lower === 'rocket' || lower === 'upay') return 'Other MFS';
+  return str;
+}
+
+function getMethodShortLabel(method) {
+  if (!method) return '';
+  return CONFIG.PAYMENT_SHORT_LABELS[method] || method;
+}
+
+/**
+ * Safely evaluate simple arithmetic expressions like "120+85+40" or "500-75*2".
+ */
+function evaluateMathExpression(raw) {
+  const cleaned = String(raw || '')
+    .replace(/,/g, '')
+    .replace(/[×xX]/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/[−]/g, '-')
+    .replace(/\s+/g, '');
+
+  if (!cleaned) return null;
+  if (/^\d+(\.\d+)?$/.test(cleaned)) {
+    const n = Number(cleaned);
+    return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  }
+  if (!/^[0-9+\-*/().]+$/.test(cleaned)) return null;
+
+  let pos = 0;
+  function peek() {
+    return cleaned[pos];
+  }
+  function parseNumber() {
+    let sign = 1;
+    if (peek() === '+' || peek() === '-') {
+      if (peek() === '-') sign = -1;
+      pos++;
+    }
+    if (peek() === '(') {
+      pos++;
+      const val = parseExpr();
+      if (peek() !== ')') return NaN;
+      pos++;
+      return sign * val;
+    }
+    const start = pos;
+    let dots = 0;
+    while (pos < cleaned.length && (/[0-9]/.test(cleaned[pos]) || cleaned[pos] === '.')) {
+      if (cleaned[pos] === '.') dots++;
+      if (dots > 1) return NaN;
+      pos++;
+    }
+    if (pos === start) return NaN;
+    return sign * Number(cleaned.slice(start, pos));
+  }
+  function parseTerm() {
+    let val = parseNumber();
+    while (peek() === '*' || peek() === '/') {
+      const op = cleaned[pos++];
+      const rhs = parseNumber();
+      if (!isFinite(rhs) || (op === '/' && rhs === 0)) return NaN;
+      val = op === '*' ? val * rhs : val / rhs;
+    }
+    return val;
+  }
+  function parseExpr() {
+    let val = parseTerm();
+    while (peek() === '+' || peek() === '-') {
+      const op = cleaned[pos++];
+      const rhs = parseTerm();
+      val = op === '+' ? val + rhs : val - rhs;
+    }
+    return val;
+  }
+
+  const result = parseExpr();
+  if (pos !== cleaned.length || !isFinite(result) || result <= 0) return null;
+  return Math.round(result * 100) / 100;
+}
+
+function hasMathOperator(raw) {
+  const s = String(raw || '').trim();
+  return /[+\-*/×÷]/.test(s.slice(1));
+}
+
 function normalizeTransaction(item, forcedType = null) {
   if (!item || typeof item !== 'object') return null;
   const rawType = forcedType || item.type;
@@ -193,6 +301,7 @@ function normalizeTransaction(item, forcedType = null) {
 
   if (type === 'income') {
     base.source = String(item.source || 'Salary').trim() || 'Salary';
+    base.paymentMethod = normalizePaymentMethod(item.paymentMethod || item.method, '');
   } else if (type === 'savings') {
     const act = String(item.savingsAction || item.action || 'deposit').trim().toLowerCase();
     base.savingsAction = act === 'withdraw' ? 'withdraw' : 'deposit';
@@ -200,6 +309,7 @@ function normalizeTransaction(item, forcedType = null) {
   } else {
     base.category = String(item.category || 'Other').trim() || 'Other';
     base.note = String(item.note || item.itemNote || '').trim();
+    base.paymentMethod = normalizePaymentMethod(item.paymentMethod || item.method, '');
   }
   return base;
 }
@@ -332,6 +442,20 @@ function loadFromStorage() {
     state.uiStyle = savedUiStyle === 'classic' ? 'classic' : '3d';
   } catch {
     state.uiStyle = '3d';
+  }
+
+  try {
+    const lastMethodsRaw = localStorage.getItem(STORAGE_KEYS.LAST_METHODS);
+    if (lastMethodsRaw) {
+      const parsedMethods = JSON.parse(lastMethodsRaw);
+      if (parsedMethods && typeof parsedMethods === 'object') {
+        state.lastMethodsByContext = parsedMethods;
+        if (parsedMethods.__lastExpense) state.selectedExpenseMethod = normalizePaymentMethod(parsedMethods.__lastExpense, 'Cash');
+        if (parsedMethods.__lastIncome) state.selectedIncomeMethod = normalizePaymentMethod(parsedMethods.__lastIncome, 'Bank Transfer');
+      }
+    }
+  } catch {
+    state.lastMethodsByContext = {};
   }
 
   try {
@@ -902,6 +1026,102 @@ function getSavingsSummary() {
   };
 }
 
+function getMonthlyRawIncome(monthPrefix, fallbackBaseline = true) {
+  const logged = Math.round(
+    state.income
+      .filter((i) => i.date.startsWith(monthPrefix))
+      .reduce((sum, i) => sum + (Number(i.amount) || 0), 0) * 100
+  ) / 100;
+  const baseline = Math.max(0, Number(state.target.monthlyIncomeGoal) || 0);
+  const rawMonthlyIncome = logged > 0 ? logged : fallbackBaseline ? baseline : 0;
+  return {
+    loggedMonthlyIncome: logged,
+    rawMonthlyIncome,
+    usingBaseline: logged <= 0 && fallbackBaseline && baseline > 0,
+    hasIncome: rawMonthlyIncome > 0,
+  };
+}
+
+function computeDailyCapContext(dateStr = getTodayStr(), extraExpense = 0) {
+  const cleanDate = normalizeDateStr(dateStr);
+  const monthPrefix = cleanDate.slice(0, 7);
+  const { rawMonthlyIncome, usingBaseline, hasIncome } = getMonthlyRawIncome(monthPrefix, true);
+
+  const dailyIncome = Math.round((rawMonthlyIncome / 30) * 100) / 100;
+  const cap20 = Math.round(dailyIncome * 0.2 * 100) / 100;
+  const daySpent = Math.round(
+    (state.expenses
+      .filter((e) => e.date === cleanDate)
+      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0) +
+      (Number(extraExpense) || 0)) *
+      100
+  ) / 100;
+
+  const pct = dailyIncome > 0 ? (daySpent / dailyIncome) * 100 : daySpent > 0 ? 100 : 0;
+  const isOver20 = Boolean(hasIncome && daySpent > 0 && daySpent > cap20 + 0.005);
+  const isNear20 = Boolean(hasIncome && !isOver20 && daySpent > 0 && cap20 > 0 && daySpent >= cap20 * 0.85);
+  const left = Math.max(0, Math.round((cap20 - daySpent) * 100) / 100);
+  const overBy = Math.max(0, Math.round((daySpent - cap20) * 100) / 100);
+
+  return {
+    date: cleanDate,
+    rawMonthlyIncome,
+    usingBaseline,
+    hasIncome,
+    dailyIncome,
+    cap20,
+    daySpent,
+    pct,
+    isOver20,
+    isNear20,
+    left,
+    overBy,
+  };
+}
+
+function computePaymentChannelStats(periodExpenses = state.expenses) {
+  const map = {};
+  CONFIG.PAYMENT_METHODS.forEach((method) => {
+    map[method] = { method, shortLabel: getMethodShortLabel(method), spent: 0, allIn: 0, allOut: 0, balance: 0, count: 0 };
+  });
+
+  periodExpenses.forEach((e) => {
+    const m = normalizePaymentMethod(e.paymentMethod, '');
+    if (!m) return;
+    if (!map[m]) {
+      map[m] = { method: m, shortLabel: getMethodShortLabel(m), spent: 0, allIn: 0, allOut: 0, balance: 0, count: 0 };
+    }
+    map[m].spent += Number(e.amount) || 0;
+    map[m].count += 1;
+  });
+
+  state.income.forEach((i) => {
+    const m = normalizePaymentMethod(i.paymentMethod, '');
+    if (!m) return;
+    if (!map[m]) {
+      map[m] = { method: m, shortLabel: getMethodShortLabel(m), spent: 0, allIn: 0, allOut: 0, balance: 0, count: 0 };
+    }
+    map[m].allIn += Number(i.amount) || 0;
+  });
+
+  state.expenses.forEach((e) => {
+    const m = normalizePaymentMethod(e.paymentMethod, '');
+    if (!m) return;
+    if (!map[m]) {
+      map[m] = { method: m, shortLabel: getMethodShortLabel(m), spent: 0, allIn: 0, allOut: 0, balance: 0, count: 0 };
+    }
+    map[m].allOut += Number(e.amount) || 0;
+  });
+
+  return Object.values(map).map((ch) => ({
+    ...ch,
+    spent: Math.round(ch.spent * 100) / 100,
+    allIn: Math.round(ch.allIn * 100) / 100,
+    allOut: Math.round(ch.allOut * 100) / 100,
+    balance: Math.round((ch.allIn - ch.allOut) * 100) / 100,
+  }));
+}
+
 function computePeriodStats() {
   const bounds = getTimeframeBounds(state.timeframe);
   const periodExpenses = sortNewestFirst(filterByDateBounds(state.expenses, bounds.start, bounds.end));
@@ -926,12 +1146,65 @@ function computePeriodStats() {
   const net = Math.round((totalIncome - totalSpent) * 100) / 100;
   const dailyAvg = totalSpent / bounds.avgDivisor;
 
-  const isDailyOrWeekly = state.timeframe === 'daily' || state.timeframe === 'weekly';
-  const cap20 = Math.max(0, Math.round(totalIncome * 0.2 * 100) / 100);
-  const spendPct = totalIncome > 0 ? (totalSpent / totalIncome) * 100 : totalSpent > 0 ? 100 : 0;
-  const isOver20 = Boolean(isDailyOrWeekly && totalSpent > 0 && totalSpent > cap20 + 0.005);
-  const isNear20 = Boolean(isDailyOrWeekly && !isOver20 && totalSpent > 0 && cap20 > 0 && totalSpent >= cap20 * 0.85);
-  const cap20Left = Math.max(0, Math.round((cap20 - totalSpent) * 100) / 100);
+  // Daily 20% rule: Daily Income = Raw Monthly Income / 30, safe limit = 20% of Daily Income
+  const today = getTodayStr();
+  const focusDate = state.timeframe === 'date' ? getPickedDateMeta(state.pickedDate).date : today;
+  const dailyCtx = computeDailyCapContext(focusDate);
+  const isSingleDay = state.timeframe === 'daily' || state.timeframe === 'date';
+  const isWeekly = state.timeframe === 'weekly';
+
+  let spendCap20;
+  if (isSingleDay) {
+    spendCap20 = {
+      active: true,
+      mode: 'day',
+      hasIncome: dailyCtx.hasIncome,
+      dailyIncome: dailyCtx.dailyIncome,
+      rawMonthlyIncome: dailyCtx.rawMonthlyIncome,
+      usingBaseline: dailyCtx.usingBaseline,
+      cap: dailyCtx.cap20,
+      left: dailyCtx.left,
+      overBy: dailyCtx.overBy,
+      pct: dailyCtx.pct,
+      isOver20: dailyCtx.isOver20,
+      isNear20: dailyCtx.isNear20,
+    };
+  } else if (isWeekly) {
+    const weekIncomeRef = Math.round(dailyCtx.dailyIncome * 7 * 100) / 100;
+    const weekCap20 = Math.round(dailyCtx.cap20 * 7 * 100) / 100;
+    const weekPct = weekIncomeRef > 0 ? (totalSpent / weekIncomeRef) * 100 : totalSpent > 0 ? 100 : 0;
+    const isOver = Boolean(dailyCtx.hasIncome && totalSpent > 0 && totalSpent > weekCap20 + 0.005);
+    const isNear = Boolean(dailyCtx.hasIncome && !isOver && totalSpent > 0 && weekCap20 > 0 && totalSpent >= weekCap20 * 0.85);
+    spendCap20 = {
+      active: true,
+      mode: 'week',
+      hasIncome: dailyCtx.hasIncome,
+      dailyIncome: weekIncomeRef,
+      rawMonthlyIncome: dailyCtx.rawMonthlyIncome,
+      usingBaseline: dailyCtx.usingBaseline,
+      cap: weekCap20,
+      left: Math.max(0, Math.round((weekCap20 - totalSpent) * 100) / 100),
+      overBy: Math.max(0, Math.round((totalSpent - weekCap20) * 100) / 100),
+      pct: weekPct,
+      isOver20: isOver,
+      isNear20: isNear,
+    };
+  } else {
+    spendCap20 = {
+      active: false,
+      mode: 'period',
+      hasIncome: dailyCtx.hasIncome,
+      dailyIncome: dailyCtx.dailyIncome,
+      rawMonthlyIncome: dailyCtx.rawMonthlyIncome,
+      usingBaseline: dailyCtx.usingBaseline,
+      cap: 0,
+      left: 0,
+      overBy: 0,
+      pct: totalIncome > 0 ? (totalSpent / totalIncome) * 100 : 0,
+      isOver20: false,
+      isNear20: false,
+    };
+  }
 
   const byCategoryMap = {};
   periodExpenses.forEach((e) => {
@@ -947,6 +1220,8 @@ function computePeriodStats() {
     }))
     .sort((a, b) => b.amount - a.amount);
 
+  const channels = computePaymentChannelStats(periodExpenses);
+
   return {
     bounds,
     periodExpenses,
@@ -959,14 +1234,8 @@ function computePeriodStats() {
     net,
     dailyAvg,
     categoriesRanked,
-    spendCap20: {
-      active: isDailyOrWeekly,
-      cap: cap20,
-      left: cap20Left,
-      pct: spendPct,
-      isOver20,
-      isNear20,
-    },
+    channels,
+    spendCap20,
   };
 }
 
@@ -1137,8 +1406,10 @@ function computeMonthlyTargetStatus(extraExpenseAmount = 0, extraCategory = '') 
   };
 }
 
-function applyTargetAlertTheme(targetStatus) {
-  const isRed = Boolean(targetStatus.exceeded);
+function applyTargetAlertTheme(targetStatus, dailyCtx = computeDailyCapContext()) {
+  const isDailyRed = Boolean(dailyCtx && dailyCtx.isOver20);
+  const isMonthlyRed = Boolean(targetStatus.exceeded);
+  const isRed = isDailyRed || isMonthlyRed;
   document.body.classList.toggle('target-exceeded', isRed);
 
   const isLight = state.theme === 'light';
@@ -1151,12 +1422,19 @@ function applyTargetAlertTheme(targetStatus) {
     }
   }
 
-  $('#headerAlertPill').classList.toggle('hidden', !isRed);
+  const headerPill = $('#headerAlertPill');
+  if (headerPill) {
+    headerPill.classList.toggle('hidden', !isRed);
+    headerPill.textContent = isDailyRed ? 'OVER 20%' : 'OVER CAP';
+  }
 
   const banner = $('#targetAlertBanner');
   if (isRed) {
     banner.classList.remove('hidden');
-    if (targetStatus.overallExceeded) {
+    if (isDailyRed) {
+      $('#targetAlertTitle').textContent = `DAILY 20% CAP EXCEEDED (${dailyCtx.pct.toFixed(1)}% OF DAILY INCOME)`;
+      $('#targetAlertDesc').textContent = `Spent ${formatBDT(dailyCtx.daySpent)} vs 20% cap ${formatBDT(dailyCtx.cap20)} (Daily income ${formatBDT(dailyCtx.dailyIncome)})`;
+    } else if (targetStatus.overallExceeded) {
       $('#targetAlertTitle').textContent = `EXPENSE TARGET EXCEEDED (${targetStatus.actualExpensePct.toFixed(1)}% / ${targetStatus.limitPct}%)`;
       $('#targetAlertDesc').textContent = `Over ${targetStatus.limitPct}% cap by ${formatBDT(targetStatus.overAmount)} · Savings at ${Math.max(0, targetStatus.actualSavingsPct).toFixed(1)}%`;
     } else {
@@ -1491,9 +1769,66 @@ function renderEntrySuggestions() {
   }
 }
 
+function getParsedAmountValue() {
+  const raw = String($('#amountInput').value || '').trim();
+  if (!raw) return 0;
+  return evaluateMathExpression(raw) || 0;
+}
+
 function updateAmountBoxControls() {
-  const hasVal = String($('#amountInput').value || '').trim().length > 0;
+  const raw = String($('#amountInput').value || '').trim();
+  const hasVal = raw.length > 0;
   $('#clearAmountBtn').classList.toggle('hidden', !hasVal);
+
+  const chip = $('#calcPreviewChip');
+  if (chip) {
+    if (hasVal && hasMathOperator(raw)) {
+      const evaluated = evaluateMathExpression(raw);
+      if (evaluated && evaluated > 0) {
+        chip.textContent = `= ${formatBDT(evaluated)}`;
+        chip.classList.remove('hidden');
+      } else {
+        chip.textContent = '...';
+        chip.classList.remove('hidden');
+      }
+    } else {
+      chip.classList.add('hidden');
+    }
+  }
+}
+
+function insertCalcOperator(op) {
+  const input = $('#amountInput');
+  if (!input) return;
+  let val = String(input.value || '').trim();
+  if (!val) return;
+  if (/[+\-*/×÷]$/.test(val)) {
+    val = val.slice(0, -1) + op;
+  } else {
+    val += op;
+  }
+  input.value = val;
+  updateAmountBoxControls();
+  renderEntryTargetImpact();
+  input.focus();
+}
+
+function applyCalcEvaluation() {
+  const input = $('#amountInput');
+  if (!input) return;
+  const val = String(input.value || '').trim();
+  if (!val) return;
+  const evaluated = evaluateMathExpression(val);
+  if (evaluated && evaluated > 0) {
+    input.value = String(evaluated);
+    haptic('tap');
+    updateAmountBoxControls();
+    renderEntrySuggestions();
+    renderEntryTargetImpact();
+  } else {
+    haptic('warn');
+    showToast('Finish the math expression (e.g. 120+85)');
+  }
 }
 
 function renderEntrySavingsImpact() {
@@ -1516,7 +1851,7 @@ function renderEntrySavingsImpact() {
     return;
   }
 
-  const typedAmt = Math.max(0, Number($('#amountInput').value) || 0);
+  const typedAmt = getParsedAmountValue();
   if (typedAmt <= 0) {
     pill.classList.add('hidden');
     return;
@@ -1543,144 +1878,532 @@ function renderEntrySavingsImpact() {
 function renderEntryTargetImpact() {
   renderEntrySavingsImpact();
   const pill = $('#entryTargetImpact');
-  if (state.entryMode !== 'expense' || !state.target.enabled) {
+  if (state.entryMode !== 'expense') {
     pill.classList.add('hidden');
     return;
   }
 
-  const typedAmt = Math.max(0, Number($('#amountInput').value) || 0);
+  const typedAmt = getParsedAmountValue();
   const editOffset =
     state.editingTx && state.editingTx.type === 'expense'
       ? -Number(state.editingTx.originalAmount || 0)
       : 0;
 
-  const preview = computeMonthlyTargetStatus(typedAmt + editOffset, state.selectedCategory);
-  if (!preview.hasIncome) {
+  const entryDate = ($('#dateInput') && $('#dateInput').value) || getTodayStr();
+  const dailyPreview = computeDailyCapContext(entryDate, typedAmt + editOffset);
+  const monthlyPreview = state.target.enabled
+    ? computeMonthlyTargetStatus(typedAmt + editOffset, state.selectedCategory)
+    : null;
+
+  if (!dailyPreview.hasIncome && (!monthlyPreview || !monthlyPreview.hasIncome)) {
     pill.classList.add('hidden');
     return;
   }
 
   pill.classList.remove('hidden', 'ok', 'warn', 'exceeded');
-  if (preview.exceeded) {
-    pill.classList.add('exceeded');
-    if (preview.overallExceeded) {
-      pill.textContent = `⚠ Crosses ${preview.limitPct}% target → ${preview.actualExpensePct.toFixed(1)}% spent (${formatBDT(preview.overAmount)} over)`;
-    } else {
-      const overB = preview.overBuckets[0];
-      pill.textContent = `⚠ Crosses ${overB.name} ${overB.pct}% cap → ${overB.actualPct.toFixed(1)}% spent`;
+  if (dailyPreview.hasIncome) {
+    if (dailyPreview.isOver20) {
+      pill.classList.add('exceeded');
+      pill.textContent = `⚠ Red Alert: ${dailyPreview.pct.toFixed(1)}% of daily income (${formatBDT(dailyPreview.overBy)} over 20% cap)`;
+      return;
     }
-  } else if (preview.nearLimit) {
-    pill.classList.add('warn');
-    pill.textContent = `Near ${preview.limitPct}% cap → ${preview.actualExpensePct.toFixed(1)}% spent (${formatBDT(preview.remainingBudget)} left)`;
-  } else {
+    if (dailyPreview.isNear20) {
+      pill.classList.add('warn');
+      pill.textContent = `Caution: ${dailyPreview.pct.toFixed(1)}% of daily income (${formatBDT(dailyPreview.left)} left in 20% cap)`;
+      return;
+    }
+    if (monthlyPreview && monthlyPreview.exceeded) {
+      pill.classList.add('exceeded');
+      const overB = monthlyPreview.overBuckets[0];
+      pill.textContent = monthlyPreview.overallExceeded
+        ? `⚠ Daily OK (${dailyPreview.pct.toFixed(1)}%) · Monthly ${monthlyPreview.limitPct}% cap crossed`
+        : `⚠ Daily OK (${dailyPreview.pct.toFixed(1)}%) · ${overB.name} cap crossed`;
+      return;
+    }
     pill.classList.add('ok');
-    pill.textContent = `Within ${preview.limitPct}% limit → ${preview.actualExpensePct.toFixed(1)}% spent (${formatBDT(preview.remainingBudget)} left)`;
+    pill.textContent = `OK: ${dailyPreview.pct.toFixed(1)}% of ${formatBDT(dailyPreview.dailyIncome)} daily income (${formatBDT(dailyPreview.left)} left)`;
+    return;
+  }
+
+  if (monthlyPreview && monthlyPreview.hasIncome) {
+    if (monthlyPreview.exceeded) {
+      pill.classList.add('exceeded');
+      pill.textContent = `⚠ Crosses ${monthlyPreview.limitPct}% monthly target (${monthlyPreview.actualExpensePct.toFixed(1)}% spent)`;
+    } else if (monthlyPreview.nearLimit) {
+      pill.classList.add('warn');
+      pill.textContent = `Near ${monthlyPreview.limitPct}% cap (${formatBDT(monthlyPreview.remainingBudget)} left)`;
+    } else {
+      pill.classList.add('ok');
+      pill.textContent = `Within ${monthlyPreview.limitPct}% limit (${formatBDT(monthlyPreview.remainingBudget)} left)`;
+    }
   }
 }
 
 /* --------------------------------------------------------------------------
-   Rendering: Dashboard KPIs, Motivation, Charts, Breakdown, Lists
+   Gamified Streak Arena, Wallets, Dashboard KPIs & Charts
    -------------------------------------------------------------------------- */
+
+const ARENA_RANKS = [
+  { minXp: 0, level: 1, title: 'Coin Rookie' },
+  { minXp: 150, level: 2, title: 'Taka Scout' },
+  { minXp: 350, level: 3, title: 'Budget Tactician' },
+  { minXp: 650, level: 4, title: '20% Guardian' },
+  { minXp: 1050, level: 5, title: 'Vault Master' },
+  { minXp: 1600, level: 6, title: 'Hishab Legend' },
+];
+
+function computeGamificationState() {
+  const today = getTodayStr();
+  const monthPrefix = today.slice(0, 7);
+  const dayOfMonth = Math.max(1, Number(today.slice(8, 10)) || 1);
+
+  const dailySpendMap = {};
+  const loggedDays = new Set();
+  const usedMethods = new Set();
+  state.expenses.forEach((e) => {
+    const d = normalizeDateStr(e.date);
+    dailySpendMap[d] = (dailySpendMap[d] || 0) + (Number(e.amount) || 0);
+    loggedDays.add(d);
+    if (e.paymentMethod) usedMethods.add(e.paymentMethod);
+  });
+  state.income.forEach((i) => {
+    loggedDays.add(normalizeDateStr(i.date));
+    if (i.paymentMethod) usedMethods.add(i.paymentMethod);
+  });
+
+  const allDates = [...state.expenses, ...state.income]
+    .map((tx) => normalizeDateStr(tx.date))
+    .filter((d) => d <= today)
+    .sort();
+  const earliestDate = allDates.length > 0 ? allDates[0] : today;
+  const windowFloor = shiftDateStr(today, -59);
+  const startDate = earliestDate < windowFloor ? windowFloor : earliestDate;
+
+  let currentStreak = 0;
+  let bestStreak = 0;
+  let shields = 0;
+  let greenRunSinceShield = 0;
+  let xp = 0;
+  let zeroSpendDays = 0;
+  const dayStatusMap = {};
+
+  if (allDates.length > 0) {
+    const totalDays = diffDaysInclusive(startDate, today);
+    for (let i = 0; i < totalDays; i++) {
+      const d = shiftDateStr(startDate, i);
+      const mPrefix = d.slice(0, 7);
+      const { rawMonthlyIncome, hasIncome } = getMonthlyRawIncome(mPrefix, true);
+      const cap20 = (rawMonthlyIncome / 30) * 0.2;
+      const spent = Math.round((dailySpendMap[d] || 0) * 100) / 100;
+
+      if (!hasIncome) {
+        dayStatusMap[d] = 'idle';
+        continue;
+      }
+
+      if (spent <= cap20 + 0.005) {
+        currentStreak += 1;
+        greenRunSinceShield += 1;
+        if (currentStreak > bestStreak) bestStreak = currentStreak;
+        if (greenRunSinceShield >= 5 && shields < 2) {
+          shields += 1;
+          greenRunSinceShield = 0;
+        }
+        if (spent === 0) {
+          dayStatusMap[d] = 'zero';
+          zeroSpendDays += 1;
+          xp += 35;
+        } else {
+          dayStatusMap[d] = 'ok';
+          xp += 20;
+        }
+        if (currentStreak > 0 && currentStreak % 5 === 0) xp += 50;
+      } else if (shields > 0) {
+        shields -= 1;
+        greenRunSinceShield = 0;
+        dayStatusMap[d] = 'shielded';
+      } else {
+        currentStreak = 0;
+        greenRunSinceShield = 0;
+        dayStatusMap[d] = 'over';
+      }
+    }
+  }
+
+  xp += loggedDays.size * 10;
+  const targetStatus = computeMonthlyTargetStatus();
+  if (targetStatus.hasIncome && !targetStatus.savingsBelow20) xp += 100;
+  if (usedMethods.size >= 3) xp += 25;
+
+  let rank = ARENA_RANKS[0];
+  let nextRank = ARENA_RANKS[1];
+  for (let i = 0; i < ARENA_RANKS.length; i++) {
+    if (xp >= ARENA_RANKS[i].minXp) {
+      rank = ARENA_RANKS[i];
+      nextRank = ARENA_RANKS[i + 1] || null;
+    }
+  }
+  const rankSpan = nextRank ? Math.max(1, nextRank.minXp - rank.minXp) : 1;
+  const rankProgressPct = nextRank ? Math.min(100, Math.round(((xp - rank.minXp) / rankSpan) * 100)) : 100;
+
+  const { rawMonthlyIncome, hasIncome: hasMonthIncome } = getMonthlyRawIncome(monthPrefix, true);
+  const dailyCap20 = (rawMonthlyIncome / 30) * 0.2;
+  const monthSpent = state.expenses
+    .filter((e) => e.date.startsWith(monthPrefix))
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const carryover = hasMonthIncome ? Math.round((dailyCap20 * dayOfMonth - monthSpent) * 100) / 100 : 0;
+
+  const weekDays = [];
+  for (let offset = -6; offset <= 0; offset++) {
+    const d = shiftDateStr(today, offset);
+    const [yy, mm, dd] = d.split('-').map(Number);
+    const dt = new Date(yy, mm - 1, dd);
+    const dayLetter = dt.toLocaleDateString('en-US', { weekday: 'narrow' });
+    weekDays.push({
+      date: d,
+      label: offset === 0 ? 'Now' : dayLetter,
+      status: dayStatusMap[d] || 'idle',
+      isToday: offset === 0,
+    });
+  }
+
+  const todayCtx = computeDailyCapContext(today);
+  const txTodayCount =
+    state.expenses.filter((e) => e.date === today).length +
+    state.income.filter((i) => i.date === today).length;
+
+  const quests = [
+    {
+      title: 'Stay Under 20% Today',
+      reward: '+25 XP',
+      done: todayCtx.hasIncome && !todayCtx.isOver20,
+      progressText: todayCtx.hasIncome
+        ? `${todayCtx.pct.toFixed(1)}% / 20%`
+        : 'Log monthly income first',
+      pct: todayCtx.hasIncome ? Math.min(100, Math.round((todayCtx.daySpent / Math.max(1, todayCtx.cap20)) * 100)) : 0,
+      over: todayCtx.isOver20,
+    },
+    {
+      title: "Log Today's Hishab",
+      reward: '+15 XP',
+      done: txTodayCount > 0,
+      progressText: txTodayCount > 0 ? `${txTodayCount} logged today` : '0 logged today',
+      pct: txTodayCount > 0 ? 100 : 0,
+      over: false,
+    },
+    {
+      title: '3-Day Green Streak',
+      reward: '+50 XP',
+      done: currentStreak >= 3,
+      progressText: `${Math.min(3, currentStreak)} / 3 days`,
+      pct: Math.min(100, Math.round((currentStreak / 3) * 100)),
+      over: false,
+    },
+    {
+      title: 'Save 20%+ This Month',
+      reward: '+100 XP',
+      done: targetStatus.hasIncome && !targetStatus.savingsBelow20,
+      progressText: targetStatus.hasIncome
+        ? `${Math.max(0, targetStatus.actualSavingsPct).toFixed(1)}% / 20%`
+        : '0% / 20%',
+      pct: targetStatus.hasIncome ? Math.min(100, Math.max(0, Math.round((targetStatus.actualSavingsPct / 20) * 100))) : 0,
+      over: false,
+    },
+  ];
+
+  const badges = [
+    { id: 'first', icon: '✦', name: 'First Step', desc: 'Log your first entry', unlocked: allDates.length > 0 },
+    { id: 'streak3', icon: '🔥', name: '3-Day Flame', desc: '3 days under 20%', unlocked: bestStreak >= 3 },
+    { id: 'streak7', icon: '⚡', name: '7-Day Iron', desc: '7 days under 20%', unlocked: bestStreak >= 7 },
+    { id: 'zero', icon: '★', name: 'Zero-Spend', desc: '৳0 spent day', unlocked: zeroSpendDays >= 1 },
+    { id: 'channels', icon: '◈', name: 'Channel Pro', desc: 'Use 3+ payment ways', unlocked: usedMethods.size >= 3 },
+    { id: 'saver20', icon: '🛡', name: '20% Saver', desc: 'Save 20%+ this month', unlocked: targetStatus.hasIncome && !targetStatus.savingsBelow20 },
+  ];
+
+  return {
+    currentStreak,
+    bestStreak,
+    shields,
+    xp,
+    rank,
+    nextRank,
+    rankProgressPct,
+    hasMonthIncome,
+    carryover,
+    weekDays,
+    quests,
+    badges,
+    todayCtx,
+  };
+}
+
+function renderStreakCard(gamification, mot) {
+  const card = $('#dashStreakCard');
+  if (!card) return;
+  card.classList.remove('ok', 'warn', 'danger', 'neutral');
+  card.classList.add(mot.tone);
+
+  $('#streakFlameBadge').textContent = gamification.todayCtx.isOver20 ? '⚠' : gamification.currentStreak > 0 ? '🔥' : '✦';
+  $('#streakCountTitle').textContent = `${gamification.currentStreak} Day Streak`;
+  $('#streakShieldPill').textContent = `🛡 ${gamification.shields}`;
+  $('#streakRankLine').textContent = `Lv. ${gamification.rank.level} · ${gamification.rank.title} · ${gamification.xp} XP`;
+  $('#motivationBadge').textContent = mot.badge;
+  $('#streakXpFill').style.width = `${gamification.rankProgressPct}%`;
+
+  const carryoverEl = $('#streakCarryoverText');
+  carryoverEl.classList.remove('positive', 'negative');
+  if (!gamification.hasMonthIncome) {
+    carryoverEl.textContent = 'Carryover: Set income';
+  } else if (gamification.carryover >= 0) {
+    carryoverEl.classList.add('positive');
+    carryoverEl.textContent = `Carryover: +${formatBDT(gamification.carryover)}`;
+  } else {
+    carryoverEl.classList.add('negative');
+    carryoverEl.textContent = `Pace: −${formatBDT(Math.abs(gamification.carryover))}`;
+  }
+  $('#motivationLine').textContent = `${mot.line} · Quests ›`;
+
+  const strip = $('#streakWeekStrip');
+  if (strip) {
+    strip.innerHTML = gamification.weekDays
+      .map((day) => {
+        const icon =
+          day.status === 'zero'
+            ? '★'
+            : day.status === 'ok'
+            ? '✓'
+            : day.status === 'shielded'
+            ? '🛡'
+            : day.status === 'over'
+            ? '!'
+            : '·';
+        return `
+          <div class="streak-day-node ${day.status} ${day.isToday ? 'today' : ''}" title="${escapeHtml(day.date)}">
+            <span class="streak-day-icon">${icon}</span>
+            <span class="streak-day-lbl">${escapeHtml(day.label)}</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+}
+
+function renderArenaModal() {
+  const g = computeGamificationState();
+  $('#arenaLevelLabel').textContent = `LEVEL ${g.rank.level}`;
+  $('#arenaRankTitle').textContent = g.rank.title;
+  $('#arenaXpPill').textContent = `${g.xp} XP`;
+  $('#arenaXpFill').style.width = `${g.rankProgressPct}%`;
+  $('#arenaNextRankHint').textContent = g.nextRank
+    ? `${Math.max(0, g.nextRank.minXp - g.xp)} XP to ${g.nextRank.title}`
+    : 'Max Rank Achieved!';
+
+  $('#arenaCurrentStreak').textContent = `${g.currentStreak}d`;
+  $('#arenaBestStreak').textContent = `${g.bestStreak}d`;
+  $('#arenaShields').textContent = `🛡 ${g.shields}`;
+
+  const coVal = $('#arenaCarryoverVal');
+  coVal.classList.remove('surplus', 'deficit');
+  if (!g.hasMonthIncome) {
+    coVal.textContent = '৳0';
+    $('#arenaCarryoverDesc').textContent = 'Log monthly income to start banking daily 20% allowance';
+  } else {
+    coVal.textContent = formatBDT(g.carryover, { signed: true });
+    coVal.classList.add(g.carryover >= 0 ? 'surplus' : 'deficit');
+    $('#arenaCarryoverDesc').textContent =
+      g.carryover >= 0
+        ? 'You kept this much daily 20% budget unspent so far this month'
+        : 'Total spend exceeded accumulated daily 20% allowances this month';
+  }
+
+  $('#arenaQuestsList').innerHTML = g.quests
+    .map(
+      (q) => `
+      <div class="arena-quest-item ${q.done ? 'done' : q.over ? 'over' : ''}">
+        <div class="arena-quest-top">
+          <span class="arena-quest-title">${q.done ? '✓ ' : ''}${escapeHtml(q.title)}</span>
+          <span class="arena-quest-reward">${escapeHtml(q.reward)}</span>
+        </div>
+        <div class="arena-quest-bar">
+          <div class="arena-quest-fill ${q.done ? 'ok' : q.over ? 'exceeded' : ''}" style="width:${q.pct}%"></div>
+        </div>
+        <span class="muted-tiny">${escapeHtml(q.progressText)}</span>
+      </div>
+    `
+    )
+    .join('');
+
+  $('#arenaBadgesGrid').innerHTML = g.badges
+    .map(
+      (b) => `
+      <div class="arena-badge-card ${b.unlocked ? 'unlocked' : 'locked'}">
+        <span class="arena-badge-icon">${b.icon}</span>
+        <strong class="arena-badge-name">${escapeHtml(b.name)}</strong>
+        <span class="arena-badge-desc">${escapeHtml(b.desc)}</span>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function openArenaModal() {
+  renderArenaModal();
+  openModal($('#arenaModal'));
+}
+
+function closeArenaModal() {
+  closeModal($('#arenaModal'));
+}
+
+function renderWalletsCard(stats) {
+  const grid = $('#dashWalletsGrid');
+  if (!grid) return;
+
+  const isBalance = state.walletMode === 'balance';
+  $$('[data-wallet-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.walletMode === state.walletMode);
+  });
+  $('#walletsSubtitle').textContent = isBalance
+    ? 'All-time In − Out · Tap to filter'
+    : `${stats.bounds.label.toLowerCase()} spend · Tap to filter`;
+
+  grid.innerHTML = stats.channels
+    .map((ch) => {
+      const val = isBalance ? ch.balance : ch.spent;
+      const valText = isBalance && val !== 0 ? formatBDT(val, { signed: true }) : formatBDT(val);
+      const toneClass = isBalance
+        ? val > 0
+          ? 'positive'
+          : val < 0
+          ? 'negative'
+          : ''
+        : val > 0
+        ? 'spent'
+        : '';
+      return `
+        <button type="button" class="wallet-tile" data-wallet-method="${escapeHtml(ch.method)}">
+          <span class="wallet-tile-name">${escapeHtml(ch.shortLabel)}</span>
+          <strong class="wallet-tile-amt ${toneClass}">${valText}</strong>
+        </button>
+      `;
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-wallet-method]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('tap');
+      state.historyMethodFilter = btn.dataset.walletMethod;
+      state.historyScope = isBalance ? 'all' : state.timeframe;
+      state.historyTypeFilter = isBalance ? 'all' : 'expense';
+      $$('[data-type-filter]').forEach((b) => b.classList.toggle('active', b.dataset.typeFilter === state.historyTypeFilter));
+      renderHistory();
+      switchView('history');
+    });
+  });
+}
+
+function renderPaymentBreakdownCard(stats) {
+  const listEl = $('#paymentBreakdownList');
+  const emptyEl = $('#paymentBreakdownEmpty');
+  const topBadge = $('#paymentTopBadge');
+  if (!listEl || !emptyEl) return;
+
+  const activeChannels = stats.channels
+    .filter((ch) => ch.spent > 0 || ch.allIn > 0)
+    .sort((a, b) => b.spent - a.spent);
+
+  if (activeChannels.length === 0) {
+    listEl.innerHTML = '';
+    emptyEl.classList.remove('hidden');
+    if (topBadge) topBadge.textContent = '—';
+    return;
+  }
+
+  emptyEl.classList.add('hidden');
+  const totalPeriodSpent = Math.max(
+    1,
+    activeChannels.reduce((s, c) => s + c.spent, 0)
+  );
+  const top = activeChannels[0];
+  if (topBadge) {
+    topBadge.textContent = top.spent > 0 ? `Top: ${top.shortLabel}` : 'Active';
+  }
+
+  const palette = getChartPalette();
+  listEl.innerHTML = activeChannels
+    .map((ch, idx) => {
+      const pct = stats.totalSpent > 0 ? (ch.spent / totalPeriodSpent) * 100 : 0;
+      const color = palette[idx % palette.length];
+      return `
+        <li class="breakdown-item">
+          <div class="breakdown-row">
+            <span class="breakdown-name">
+              <span class="swatch" style="background:${color}"></span>
+              ${escapeHtml(ch.method)}
+            </span>
+            <span class="breakdown-meta">
+              ${formatBDT(ch.spent)}
+              <span>${pct.toFixed(0)}% · Bal ${formatBDT(ch.balance, { signed: ch.balance !== 0 })}</span>
+            </span>
+          </div>
+          <div class="breakdown-bar-track">
+            <div class="breakdown-bar-fill" style="width:${Math.max(3, pct)}%;background:${color}"></div>
+          </div>
+        </li>
+      `;
+    })
+    .join('');
+}
 
 function computeMotivation(stats, targetStatus) {
   const { totalIncome, totalSpent, net, spendCap20 } = stats;
 
   if (state.timeframe === 'daily') {
-    if (totalSpent === 0 && totalIncome <= 0) {
-      return { tag: "TODAY'S FOCUS", line: 'Fresh day. Guard savings.', badge: 'READY', tone: 'neutral' };
+    if (!spendCap20.hasIncome && totalSpent === 0) {
+      return { tag: "TODAY'S FOCUS", line: 'Log monthly income to start', badge: 'READY', tone: 'neutral' };
     }
-    if (totalSpent === 0 && totalIncome > 0) {
-      return { tag: "TODAY'S FOCUS", line: 'Zero spent. Pure savings.', badge: 'ELITE', tone: 'ok' };
+    if (!spendCap20.hasIncome && totalSpent > 0) {
+      return { tag: "TODAY'S FOCUS", line: 'Add monthly income for 20% limit', badge: 'NO INCOME', tone: 'warn' };
+    }
+    if (totalSpent === 0) {
+      return { tag: "TODAY'S FOCUS", line: 'Zero spent today · Bonus XP', badge: 'PERFECT', tone: 'ok' };
     }
     if (spendCap20.isOver20) {
-      return { tag: "TODAY'S FOCUS", line: 'Today target exceeded. Reset.', badge: 'OVER 20%', tone: 'danger' };
+      return { tag: "TODAY'S FOCUS", line: 'Crossed 20% daily limit', badge: 'OVER 20%', tone: 'danger' };
     }
     if (spendCap20.isNear20) {
-      return { tag: "TODAY'S FOCUS", line: 'Almost capped. Pause spending.', badge: 'CAREFUL', tone: 'warn' };
+      return { tag: "TODAY'S FOCUS", line: 'Near 20% daily cap · Slow down', badge: 'CAREFUL', tone: 'warn' };
     }
-    if (spendCap20.pct <= 10) {
-      return { tag: "TODAY'S FOCUS", line: 'Best way of living.', badge: 'PERFECT', tone: 'ok' };
-    }
-    return { tag: "TODAY'S FOCUS", line: 'Doing great. Spending perfect.', badge: 'ON TRACK', tone: 'ok' };
+    return { tag: "TODAY'S FOCUS", line: 'Under 20% cap · Streak safe', badge: 'OK', tone: 'ok' };
   }
 
   if (state.timeframe === 'date') {
-    const meta = getPickedDateMeta(state.pickedDate);
-    const tag = `${meta.label} · RECAP`;
-    if (totalSpent === 0 && totalIncome <= 0) {
-      return { tag, line: 'No debit or credit logged.', badge: 'QUIET', tone: 'neutral' };
+    if (!spendCap20.hasIncome) {
+      return { tag: 'DAY RECAP', line: totalSpent > 0 ? `Spent ${formatBDT(totalSpent)}` : 'Quiet day', badge: 'QUIET', tone: 'neutral' };
     }
-    if (totalSpent === 0 && totalIncome > 0) {
-      return { tag, line: 'Zero debit. All credit kept.', badge: 'SAVED', tone: 'ok' };
-    }
-    if (net < 0) {
-      return { tag, line: 'Debit exceeded credit.', badge: 'DEFICIT', tone: 'danger' };
-    }
-    return { tag, line: 'Positive credit-to-debit balance.', badge: 'SURPLUS', tone: 'ok' };
-  }
-
-  if (state.timeframe === 'range') {
-    if (totalSpent === 0 && totalIncome <= 0) {
-      return { tag: 'RANGE SUMMARY', line: 'No debit or credit in range.', badge: 'EMPTY', tone: 'neutral' };
-    }
-    if (net < 0) {
-      return { tag: 'RANGE SUMMARY', line: 'Debit exceeded credit in range.', badge: 'DEFICIT', tone: 'danger' };
-    }
-    if (totalSpent === 0 && totalIncome > 0) {
-      return { tag: 'RANGE SUMMARY', line: 'Pure credit. Zero spending.', badge: 'ELITE', tone: 'ok' };
-    }
-    return { tag: 'RANGE SUMMARY', line: 'Credit stayed ahead of debit.', badge: 'SURPLUS', tone: 'ok' };
+    if (totalSpent === 0) return { tag: 'DAY RECAP', line: 'Zero-spend day achieved', badge: 'PERFECT', tone: 'ok' };
+    if (spendCap20.isOver20) return { tag: 'DAY RECAP', line: 'Exceeded 20% daily cap', badge: 'OVER 20%', tone: 'danger' };
+    return { tag: 'DAY RECAP', line: 'Stayed within 20% cap', badge: 'OK', tone: 'ok' };
   }
 
   if (state.timeframe === 'weekly') {
-    if (totalSpent === 0 && totalIncome <= 0) {
-      return { tag: 'WEEKLY FOCUS', line: 'Clean week. Stay sharp.', badge: 'READY', tone: 'neutral' };
-    }
-    if (totalSpent === 0 && totalIncome > 0) {
-      return { tag: 'WEEKLY FOCUS', line: 'Zero week spend. Incredible!', badge: 'ELITE', tone: 'ok' };
-    }
-    if (spendCap20.isOver20) {
-      return { tag: 'WEEKLY FOCUS', line: 'Keep trying. Win tomorrow.', badge: 'OVER 20%', tone: 'danger' };
-    }
-    if (spendCap20.isNear20) {
-      return { tag: 'WEEKLY FOCUS', line: 'Near cap. Slow spending.', badge: 'WATCH', tone: 'warn' };
-    }
-    if (spendCap20.pct <= 10) {
-      return { tag: 'WEEKLY FOCUS', line: 'Disciplined week. Wealth growing.', badge: 'STRONG', tone: 'ok' };
-    }
-    return { tag: 'WEEKLY FOCUS', line: 'Smart week. Saving strong.', badge: 'ON TRACK', tone: 'ok' };
+    if (spendCap20.isOver20) return { tag: 'WEEKLY FOCUS', line: 'Weekly 20% pace exceeded', badge: 'OVER 20%', tone: 'danger' };
+    if (spendCap20.isNear20) return { tag: 'WEEKLY FOCUS', line: 'Near weekly 20% cap', badge: 'CAREFUL', tone: 'warn' };
+    return { tag: 'WEEKLY FOCUS', line: 'Weekly spending under control', badge: 'ON TRACK', tone: 'ok' };
   }
 
   if (state.timeframe === 'monthly') {
-    if (!targetStatus.hasIncome) {
-      return { tag: 'MONTHLY FOCUS', line: 'New month. Build wealth.', badge: 'READY', tone: 'neutral' };
-    }
-    if (targetStatus.overallExceeded) {
-      return { tag: 'MONTHLY FOCUS', line: 'Target exceeded. Refocus now.', badge: 'OVER CAP', tone: 'danger' };
-    }
-    if (targetStatus.savingsBelow20) {
-      return { tag: 'MONTHLY FOCUS', line: 'Save 20%+ to win.', badge: 'LOW SAVE', tone: 'danger' };
-    }
-    if (targetStatus.nearLimit) {
-      return { tag: 'MONTHLY FOCUS', line: 'Watch pace. Protect savings.', badge: 'NEAR CAP', tone: 'warn' };
-    }
-    if (targetStatus.actualSavingsPct >= 50) {
-      return { tag: 'MONTHLY FOCUS', line: 'Best way of living.', badge: 'ELITE', tone: 'ok' };
-    }
-    return { tag: 'MONTHLY FOCUS', line: 'Golden balance. Keep stacking.', badge: 'ON TRACK', tone: 'ok' };
+    if (!targetStatus.hasIncome) return { tag: 'MONTHLY FOCUS', line: 'Log monthly income to track', badge: 'READY', tone: 'neutral' };
+    if (targetStatus.overallExceeded) return { tag: 'MONTHLY FOCUS', line: 'Monthly cap exceeded', badge: 'OVER CAP', tone: 'danger' };
+    if (targetStatus.savingsBelow20) return { tag: 'MONTHLY FOCUS', line: 'Save 20%+ to stay green', badge: 'LOW SAVE', tone: 'danger' };
+    return { tag: 'MONTHLY FOCUS', line: 'Monthly target on track', badge: 'ON TRACK', tone: 'ok' };
   }
 
-  // All Time
   if (totalIncome === 0 && totalSpent === 0) {
-    return { tag: 'ALL-TIME FOCUS', line: 'Every taka builds freedom.', badge: 'START', tone: 'neutral' };
+    return { tag: 'ALL-TIME', line: 'Every taka builds freedom', badge: 'START', tone: 'neutral' };
   }
-  if (net < 0) {
-    return { tag: 'ALL-TIME FOCUS', line: 'Spend less. Rebuild momentum.', badge: 'DEFICIT', tone: 'danger' };
-  }
-  if (getSavingsSummary().balance > 0) {
-    return { tag: 'ALL-TIME FOCUS', line: 'Consistent habits build freedom.', badge: 'GROWING', tone: 'ok' };
-  }
-  return { tag: 'ALL-TIME FOCUS', line: 'Start saving 20% today.', badge: 'SAVE', tone: 'warn' };
+  if (net < 0) return { tag: 'ALL-TIME', line: 'Spend less to rebuild surplus', badge: 'DEFICIT', tone: 'danger' };
+  return { tag: 'ALL-TIME', line: 'Consistent habits build wealth', badge: 'GROWING', tone: 'ok' };
 }
 
 function renderDashboard() {
@@ -1708,13 +2431,14 @@ function renderDashboard() {
 
   const stats = computePeriodStats();
   const targetStatus = computeMonthlyTargetStatus();
-  applyTargetAlertTheme(targetStatus);
+  const todayCapCtx = computeDailyCapContext(getTodayStr());
+  applyTargetAlertTheme(targetStatus, todayCapCtx);
   renderTargetTrackerCard(targetStatus);
 
   const { bounds, totalIncome, totalSpent, net, dailyAvg, periodExpenses, periodIncome, spendCap20 } = stats;
+  const isSingleDay = state.timeframe === 'daily' || state.timeframe === 'date';
   const isOver20Card = Boolean(spendCap20.active && spendCap20.isOver20);
 
-  $('#periodLabel').textContent = `${bounds.label} · NET BALANCE`;
   $('#periodDateRange').textContent = bounds.rangeText;
 
   const heroCard = $('#heroCard');
@@ -1724,163 +2448,109 @@ function renderDashboard() {
   const isSurplus = net >= 0;
 
   const heroAmtEl = $('#heroNetBalance');
-  heroAmtEl.textContent = hasActivity ? formatBDT(net, { signed: true }) : formatBDT(0);
   heroAmtEl.classList.remove('surplus', 'deficit');
-  if (isOver20Card) {
-    heroAmtEl.classList.add('deficit');
-  } else if (hasActivity) {
-    heroAmtEl.classList.add(isSurplus ? 'surplus' : 'deficit');
-  }
-
   const badge = $('#statusBadge');
   badge.classList.remove('surplus', 'deficit', 'neutral');
-  if (isOver20Card) {
-    badge.classList.add('deficit');
-    $('#statusSign').textContent = '!';
-    $('#statusLabel').textContent = 'OVER 20%';
-  } else if (!hasActivity) {
-    badge.classList.add('neutral');
-    $('#statusSign').textContent = '';
-    $('#statusLabel').textContent = 'EVEN';
-  } else if (isSurplus) {
-    badge.classList.add('surplus');
-    $('#statusSign').textContent = '+';
-    $('#statusLabel').textContent = 'PLUS';
-  } else {
-    badge.classList.add('deficit');
-    $('#statusSign').textContent = '−';
-    $('#statusLabel').textContent = 'MINUS';
-  }
 
   let ratioPct = 0;
-  if (totalIncome > 0) {
-    ratioPct = Math.min(100, Math.round((totalSpent / totalIncome) * 100));
-  } else if (totalSpent > 0) {
-    ratioPct = 100;
+  if (isSingleDay) {
+    $('#periodLabel').textContent = `${bounds.label} · SPENT`;
+    heroAmtEl.textContent = formatBDT(totalSpent);
+    $('#heroMetricLeftLabel').textContent = spendCap20.usingBaseline ? 'DAILY INCOME (BASE ÷30)' : 'DAILY INCOME (÷30)';
+    $('#heroMetricRightLabel').textContent = '20% DAILY CAP';
+    $('#heroQuickIncome').textContent = formatBDT(spendCap20.dailyIncome);
+    $('#heroQuickSpent').textContent = formatBDT(spendCap20.cap);
+
+    if (isOver20Card) {
+      heroAmtEl.classList.add('deficit');
+      badge.classList.add('deficit');
+      $('#statusSign').textContent = '!';
+      $('#statusLabel').textContent = `OVER 20% (${spendCap20.pct.toFixed(0)}%)`;
+    } else if (!spendCap20.hasIncome) {
+      badge.classList.add('neutral');
+      $('#statusSign').textContent = '';
+      $('#statusLabel').textContent = 'SET INCOME';
+    } else {
+      heroAmtEl.classList.add('surplus');
+      badge.classList.add('surplus');
+      $('#statusSign').textContent = '✓';
+      $('#statusLabel').textContent = `OK · ${spendCap20.pct.toFixed(1)}%`;
+    }
+
+    ratioPct = spendCap20.hasIncome ? Math.min(100, Math.round(spendCap20.pct)) : totalSpent > 0 ? 100 : 0;
+    if (!spendCap20.hasIncome) {
+      $('#spendRatioText').textContent =
+        totalSpent > 0
+          ? `Spent ${formatBDT(totalSpent)} · Log monthly income for 20% limit`
+          : 'Log monthly income to unlock daily 20% tracking';
+    } else if (isOver20Card) {
+      $('#spendRatioText').textContent = `Over 20% cap by ${formatBDT(spendCap20.overBy)} (${spendCap20.pct.toFixed(1)}% of ${formatBDT(spendCap20.dailyIncome)})`;
+    } else {
+      $('#spendRatioText').textContent = `${formatBDT(spendCap20.left)} left today · Max ${formatBDT(spendCap20.cap)} (20%)`;
+    }
+  } else {
+    $('#periodLabel').textContent = `${bounds.label} · NET BALANCE`;
+    heroAmtEl.textContent = hasActivity ? formatBDT(net, { signed: true }) : formatBDT(0);
+    $('#heroMetricLeftLabel').textContent = 'INCOME (+)';
+    $('#heroMetricRightLabel').textContent = 'SPENT (−)';
+    $('#heroQuickIncome').textContent = formatBDT(totalIncome, { signed: true });
+    $('#heroQuickSpent').textContent = `−${formatBDT(totalSpent)}`;
+
+    if (isOver20Card) {
+      heroAmtEl.classList.add('deficit');
+      badge.classList.add('deficit');
+      $('#statusSign').textContent = '!';
+      $('#statusLabel').textContent = 'OVER 20%';
+    } else if (!hasActivity) {
+      badge.classList.add('neutral');
+      $('#statusSign').textContent = '';
+      $('#statusLabel').textContent = 'EVEN';
+    } else if (isSurplus) {
+      heroAmtEl.classList.add('surplus');
+      badge.classList.add('surplus');
+      $('#statusSign').textContent = '+';
+      $('#statusLabel').textContent = 'PLUS';
+    } else {
+      heroAmtEl.classList.add('deficit');
+      badge.classList.add('deficit');
+      $('#statusSign').textContent = '−';
+      $('#statusLabel').textContent = 'MINUS';
+    }
+
+    if (spendCap20.active && spendCap20.hasIncome) {
+      ratioPct = Math.min(100, Math.round(spendCap20.pct));
+      $('#spendRatioText').textContent = isOver20Card
+        ? `Over 7-day 20% cap (${formatBDT(spendCap20.cap)}) · ${spendCap20.pct.toFixed(1)}%`
+        : `${spendCap20.pct.toFixed(1)}% of 7-day income · ${formatBDT(spendCap20.left)} left in 20% cap`;
+    } else {
+      ratioPct = totalIncome > 0 ? Math.min(100, Math.round((totalSpent / totalIncome) * 100)) : totalSpent > 0 ? 100 : 0;
+      $('#spendRatioText').textContent =
+        totalIncome > 0
+          ? `${ratioPct}% of spendable income spent`
+          : totalSpent > 0
+          ? `Spent ${formatBDT(totalSpent)}`
+          : 'No activity logged yet';
+    }
   }
+
   const spendBar = $('#spendRatioBar');
   spendBar.style.width = `${ratioPct}%`;
   spendBar.classList.toggle('over-20', isOver20Card);
 
   const capMarker = $('#spendCapMarker');
   if (capMarker) {
-    capMarker.classList.toggle('hidden', !(spendCap20.active && totalIncome > 0));
+    capMarker.classList.toggle('hidden', !(spendCap20.active && spendCap20.hasIncome));
   }
 
-  const monthPrefix = getTodayStr().slice(0, 7);
-  const monthInc = state.income
-    .filter((i) => i.date.startsWith(monthPrefix))
-    .reduce((s, i) => s + (Number(i.amount) || 0), 0);
-  let monthSavDep = 0;
-  let monthSavWith = 0;
-  state.savings
-    .filter((s) => s.date.startsWith(monthPrefix))
-    .forEach((s) => {
-      if (s.savingsAction === 'withdraw') monthSavWith += Number(s.amount) || 0;
-      else monthSavDep += Number(s.amount) || 0;
-    });
-  const monthExp = state.expenses
-    .filter((e) => e.date.startsWith(monthPrefix))
-    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const monthNet = monthInc - monthSavDep + monthSavWith - monthExp;
-  const hasMonthActivity = monthInc > 0 || monthExp > 0 || monthSavDep > 0 || monthSavWith > 0;
+  // Insights tab red alert dot
+  $('#insightsAlertDot').classList.toggle('hidden', !(targetStatus.exceeded || targetStatus.savingsBelow20 || todayCapCtx.isOver20));
 
-  if (spendCap20.active) {
-    if (isOver20Card) {
-      $('#spendRatioText').textContent =
-        totalIncome > 0
-          ? `Over 20% cap (${formatBDT(spendCap20.cap)}) · ${spendCap20.pct.toFixed(1)}% spent`
-          : `Spent ${formatBDT(totalSpent)} · 20% of ৳0 income is ৳0`;
-    } else if (totalIncome > 0) {
-      $('#spendRatioText').textContent = `${spendCap20.pct.toFixed(1)}% spent · 20% cap: ${formatBDT(spendCap20.cap)} (${formatBDT(spendCap20.left)} left)`;
-    } else if (state.timeframe === 'daily' && hasMonthActivity) {
-      $('#spendRatioText').textContent = `Month Balance: ${formatBDT(monthNet, { signed: true })}`;
-    } else {
-      $('#spendRatioText').textContent =
-        state.timeframe === 'daily' ? 'No activity logged today' : 'No activity logged this week';
-    }
-  } else if (state.timeframe === 'date') {
-    const dayDesc = formatShortDate(bounds.start);
-    $('#spendRatioText').textContent =
-      totalIncome > 0
-        ? `${ratioPct}% of credit spent`
-        : totalSpent > 0
-        ? `Debit ${formatBDT(totalSpent)} · No credit logged`
-        : `No activity logged for ${dayDesc}`;
-  } else if (state.timeframe === 'range') {
-    const daySpan = `${bounds.avgDivisor} day${bounds.avgDivisor > 1 ? 's' : ''}`;
-    $('#spendRatioText').textContent =
-      totalIncome > 0
-        ? `${ratioPct}% of credit spent · ${daySpan}`
-        : totalSpent > 0
-        ? `Debit ${formatBDT(totalSpent)} · ${daySpan}`
-        : `No activity in selected range (${daySpan})`;
-  } else if (state.timeframe === 'all') {
-    $('#spendRatioText').textContent =
-      totalIncome > 0
-        ? `${ratioPct}% of spendable income spent`
-        : totalSpent > 0
-        ? 'No income logged yet'
-        : 'No activity logged yet';
-  } else {
-    $('#spendRatioText').textContent =
-      totalIncome > 0
-        ? `${ratioPct}% of spendable income spent`
-        : totalSpent > 0
-        ? 'No income logged in period'
-        : 'No activity logged yet';
-  }
-
-  // Hero Inline Summary Pills (Explicit + and −)
-  $('#heroQuickIncome').textContent = formatBDT(totalIncome, { signed: true });
-  $('#heroQuickSpent').textContent = `−${formatBDT(totalSpent)}`;
-
-  // Compact Monthly Target Glance Card on Home
-  $('#insightsAlertDot').classList.toggle('hidden', !(targetStatus.exceeded || targetStatus.savingsBelow20));
-  $('#dashTargetTitle').textContent = `${targetStatus.limitPct}% Expense · ${targetStatus.savingsGoalPct}% Savings`;
-  const dashBadge = $('#dashTargetBadge');
-  dashBadge.classList.remove('warn', 'exceeded', 'neutral');
-  if (!targetStatus.enabled) {
-    dashBadge.classList.add('neutral');
-    dashBadge.textContent = 'PAUSED';
-    $('#dashTargetFill').style.width = '0%';
-    $('#dashTargetSub').textContent = 'Target guard paused · Tap to open Insights';
-  } else if (!targetStatus.hasIncome) {
-    dashBadge.classList.add('neutral');
-    dashBadge.textContent = 'SETUP';
-    $('#dashTargetFill').style.width = '0%';
-    $('#dashTargetSub').textContent = 'Tap to configure split targets & analytics';
-  } else if (targetStatus.exceeded) {
-    dashBadge.classList.add('exceeded');
-    dashBadge.textContent = targetStatus.overallExceeded ? 'EXCEEDED' : 'CAT OVER';
-    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `Spent ${targetStatus.actualExpensePct.toFixed(1)}% · Saved ${Math.max(0, targetStatus.actualSavingsPct).toFixed(1)}% · Tap for details`;
-  } else if (targetStatus.savingsBelow20) {
-    dashBadge.classList.add('exceeded');
-    dashBadge.textContent = 'SAVE < 20%';
-    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `Saved ${Math.max(0, targetStatus.actualSavingsPct).toFixed(1)}% (below 20% min) · Tap for Insights`;
-  } else if (targetStatus.nearLimit) {
-    dashBadge.classList.add('warn');
-    dashBadge.textContent = 'NEAR LIMIT';
-    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `${formatBDT(targetStatus.remainingBudget)} left · Saved ${targetStatus.actualSavingsPct.toFixed(1)}%`;
-  } else {
-    dashBadge.textContent = 'ON TRACK';
-    $('#dashTargetFill').style.width = `${Math.min(100, targetStatus.actualExpensePct)}%`;
-    $('#dashTargetSub').textContent = `Spent ${targetStatus.actualExpensePct.toFixed(1)}% · Saved ${targetStatus.actualSavingsPct.toFixed(1)}%`;
-  }
-
-  // Motivation Point Card
+  // Gamified Streak Card & Payment Wallets Card
   const mot = computeMotivation(stats, targetStatus);
-  const motCard = $('#dashMotivationCard');
-  if (motCard) {
-    motCard.classList.remove('ok', 'warn', 'danger', 'neutral');
-    motCard.classList.add(mot.tone);
-    $('#motivationTag').textContent = mot.tag;
-    $('#motivationLine').textContent = mot.line;
-    $('#motivationBadge').textContent = mot.badge;
-  }
+  const gamification = computeGamificationState();
+  renderStreakCard(gamification, mot);
+  renderWalletsCard(stats);
+  renderPaymentBreakdownCard(stats);
 
   // KPI Cards (Insights View)
   $('#kpiIncome').textContent = formatBDT(totalIncome);
@@ -2303,7 +2973,14 @@ function renderTrendChart() {
   const labels = series.map((p) => p.label);
   const values = series.map((p) => p.value);
   const bg = isBar
-    ? series.map((p) => (p.isFocus ? (isLight ? '#0B0B0F' : '#FFFFFF') : (isLight ? '#B6B6C2' : '#4A4A4A')))
+    ? series.map((p) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.value > 0) {
+          const { rawMonthlyIncome, hasIncome } = getMonthlyRawIncome(p.date.slice(0, 7), true);
+          const cap20 = (rawMonthlyIncome / 30) * 0.2;
+          if (hasIncome && p.value > cap20 + 0.005) return '#FF3B30';
+        }
+        return p.isFocus ? (isLight ? '#0B0B0F' : '#FFFFFF') : isLight ? '#B6B6C2' : '#4A4A4A';
+      })
     : isLight
     ? 'rgba(11, 11, 15, 0.12)'
     : 'rgba(255, 255, 255, 0.12)';
@@ -2432,10 +3109,12 @@ function createTransactionRowHTML(tx) {
     amountClass = 'income';
     signedAmount = formatBDT(tx.amount, { signed: true });
     subParts.push('Income');
+    if (tx.paymentMethod) subParts.push(getMethodShortLabel(tx.paymentMethod));
   } else {
     title = tx.category || 'Expense';
     badgeChar = (title[0] || '•').toUpperCase();
     signedAmount = `−${formatBDT(tx.amount)}`;
+    if (tx.paymentMethod) subParts.push(getMethodShortLabel(tx.paymentMethod));
     if (tx.note) subParts.push(tx.note);
   }
 
@@ -2710,6 +3389,32 @@ function renderHistory() {
 
   $('#clearHistorySearchBtn').classList.toggle('hidden', !state.historySearch);
 
+  const methodPillContainer = $('#historyMethodPills');
+  if (methodPillContainer) {
+    const hideMethodPills = state.historyTypeFilter === 'savings';
+    methodPillContainer.classList.toggle('hidden', hideMethodPills);
+    if (hideMethodPills) {
+      state.historyMethodFilter = 'all';
+    } else {
+      const methodNames = ['all', ...CONFIG.PAYMENT_METHODS];
+      methodPillContainer.innerHTML = methodNames
+        .map((m) => {
+          const active = state.historyMethodFilter === m ? 'active' : '';
+          const mLabel = m === 'all' ? 'All Ways' : getMethodShortLabel(m);
+          return `<button type="button" class="cat-pill ${active}" data-hist-method="${escapeHtml(m)}">${escapeHtml(mLabel)}</button>`;
+        })
+        .join('');
+
+      methodPillContainer.querySelectorAll('[data-hist-method]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          haptic('tap');
+          state.historyMethodFilter = btn.dataset.histMethod;
+          renderHistory();
+        });
+      });
+    }
+  }
+
   const pillContainer = $('#historyCategoryPills');
   const hideCategoryPills = state.historyTypeFilter === 'income' || state.historyTypeFilter === 'savings';
   pillContainer.classList.toggle('hidden', hideCategoryPills);
@@ -2753,6 +3458,10 @@ function renderHistory() {
     }
   }
 
+  if (state.historyMethodFilter !== 'all') {
+    items = items.filter((item) => item.type !== 'savings' && item.paymentMethod === state.historyMethodFilter);
+  }
+
   if (state.historyCategoryFilter !== 'all') {
     items = items.filter((item) => item.type === 'expense' && item.category === state.historyCategoryFilter);
   }
@@ -2761,7 +3470,7 @@ function renderHistory() {
   if (q) {
     items = items.filter((item) => {
       const savLabel = item.type === 'savings' ? (item.savingsAction === 'withdraw' ? 'withdraw income' : 'add deposit savings') : '';
-      const haystack = `${item.category || ''} ${item.note || ''} ${item.source || ''} ${savLabel} ${item.date || ''} ${item.amount || ''}`.toLowerCase();
+      const haystack = `${item.category || ''} ${item.paymentMethod || ''} ${item.note || ''} ${item.source || ''} ${savLabel} ${item.date || ''} ${item.amount || ''}`.toLowerCase();
       return haystack.includes(q);
     });
   }
@@ -2811,6 +3520,7 @@ function renderHistory() {
     const hasFilters =
       state.historyScope !== 'all' ||
       state.historyTypeFilter !== 'all' ||
+      state.historyMethodFilter !== 'all' ||
       state.historyCategoryFilter !== 'all' ||
       Boolean(q);
     $('#historyResetFiltersBtn').classList.toggle('hidden', !hasFilters);
@@ -2885,6 +3595,22 @@ function renderAll() {
    Quick Entry Modal, Frequent Suggestions, Edit/Repeat & Keyboard-Safe Sheets
    -------------------------------------------------------------------------- */
 
+function saveMethodMemory(contextKey, method, mode) {
+  if (!method) return;
+  if (mode === 'expense') {
+    state.lastMethodsByContext.__lastExpense = method;
+    if (contextKey) state.lastMethodsByContext[`exp:${contextKey.toLowerCase()}`] = method;
+  } else if (mode === 'income') {
+    state.lastMethodsByContext.__lastIncome = method;
+    if (contextKey) state.lastMethodsByContext[`inc:${contextKey.toLowerCase()}`] = method;
+  }
+  try {
+    localStorage.setItem(STORAGE_KEYS.LAST_METHODS, JSON.stringify(state.lastMethodsByContext));
+  } catch {
+    // Ignore storage error
+  }
+}
+
 function renderEntryPills() {
   const cats = getAllCategories();
   if (!cats.includes(state.selectedCategory)) {
@@ -2903,10 +3629,29 @@ function renderEntryPills() {
     btn.addEventListener('click', () => {
       haptic('tap');
       state.selectedCategory = btn.dataset.cat;
+      const remembered = state.lastMethodsByContext[`exp:${state.selectedCategory.toLowerCase()}`];
+      if (remembered && !state.editingTx) {
+        state.selectedExpenseMethod = normalizePaymentMethod(remembered, state.selectedExpenseMethod);
+      }
       renderEntryPills();
       renderEntrySuggestions();
     });
   });
+
+  const expMethodWrap = $('#expenseMethodPills');
+  if (expMethodWrap) {
+    expMethodWrap.innerHTML = CONFIG.PAYMENT_METHODS.map((m) => {
+      const active = m === state.selectedExpenseMethod ? 'active' : '';
+      return `<button type="button" class="cat-pill method-pill ${active}" data-exp-method="${escapeHtml(m)}">${escapeHtml(getMethodShortLabel(m))}</button>`;
+    }).join('');
+    expMethodWrap.querySelectorAll('[data-exp-method]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        haptic('tap');
+        state.selectedExpenseMethod = btn.dataset.expMethod;
+        renderEntryPills();
+      });
+    });
+  }
 
   const incWrap = $('#incomeSourcePills');
   incWrap.innerHTML = CONFIG.DEFAULT_INCOME_SOURCES.map((src) => {
@@ -2919,10 +3664,29 @@ function renderEntryPills() {
       haptic('tap');
       state.selectedSource = btn.dataset.src;
       $('#sourceInput').value = srcValueForInput(btn.dataset.src);
+      const remembered = state.lastMethodsByContext[`inc:${state.selectedSource.toLowerCase()}`];
+      if (remembered && !state.editingTx) {
+        state.selectedIncomeMethod = normalizePaymentMethod(remembered, state.selectedIncomeMethod);
+      }
       renderEntryPills();
       renderEntrySuggestions();
     });
   });
+
+  const incMethodWrap = $('#incomeMethodPills');
+  if (incMethodWrap) {
+    incMethodWrap.innerHTML = CONFIG.PAYMENT_METHODS.map((m) => {
+      const active = m === state.selectedIncomeMethod ? 'active' : '';
+      return `<button type="button" class="cat-pill method-pill ${active}" data-inc-method="${escapeHtml(m)}">${escapeHtml(getMethodShortLabel(m))}</button>`;
+    }).join('');
+    incMethodWrap.querySelectorAll('[data-inc-method]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        haptic('tap');
+        state.selectedIncomeMethod = btn.dataset.incMethod;
+        renderEntryPills();
+      });
+    });
+  }
 }
 
 function srcValueForInput(src) {
@@ -3076,6 +3840,16 @@ function openEntryModal(mode = 'expense', prefill = null) {
   if (prefill?.category) {
     state.selectedCategory = prefill.category;
   }
+  if (prefill?.paymentMethod) {
+    if (prefill.type === 'income') {
+      state.selectedIncomeMethod = normalizePaymentMethod(prefill.paymentMethod, state.selectedIncomeMethod);
+    } else if (prefill.type === 'expense') {
+      state.selectedExpenseMethod = normalizePaymentMethod(prefill.paymentMethod, state.selectedExpenseMethod);
+    }
+  } else if (!state.editingTx) {
+    const rememberedExp = state.lastMethodsByContext[`exp:${state.selectedCategory.toLowerCase()}`];
+    if (rememberedExp) state.selectedExpenseMethod = normalizePaymentMethod(rememberedExp, state.selectedExpenseMethod);
+  }
   if (prefill?.source) {
     state.selectedSource = CONFIG.DEFAULT_INCOME_SOURCES.includes(prefill.source) ? prefill.source : 'Other';
     $('#sourceInput').value = prefill.source;
@@ -3127,15 +3901,16 @@ function addCustomCategory() {
 
 function handleEntrySubmit(e) {
   e.preventDefault();
-  const rawAmt = Number($('#amountInput').value);
+  const rawAmt = getParsedAmountValue();
   if (!isFinite(rawAmt) || rawAmt <= 0) {
     haptic('warn');
-    showToast('Enter a valid amount greater than 0');
+    showToast('Enter a valid amount or math expression > 0');
     $('#amountInput').focus();
     return;
   }
 
   const amount = Math.round(rawAmt * 100) / 100;
+  $('#amountInput').value = String(amount);
 
   if (state.entryMode === 'savings' && state.entrySavingsAction === 'withdraw') {
     const { balance } = getSavingsSummary();
@@ -3181,13 +3956,17 @@ function handleEntrySubmit(e) {
     const id = generateId('exp');
     const date = $('#dateInput').value || getTodayStr();
     const category = state.selectedCategory || 'Other';
+    const paymentMethod = state.selectedExpenseMethod || 'Cash';
     const note = $('#noteInput').value.trim();
+
+    saveMethodMemory(category, paymentMethod, 'expense');
 
     const item = {
       id,
       timestamp: nowIso,
       date,
       category,
+      paymentMethod,
       note,
       amount,
       type: 'expense',
@@ -3198,8 +3977,15 @@ function handleEntrySubmit(e) {
     closeEntryModal();
     renderAll();
 
+    const dailyAfter = computeDailyCapContext(date);
     const targetAfter = computeMonthlyTargetStatus();
-    if (targetAfter.exceeded) {
+    if (dailyAfter.isOver20) {
+      haptic('warn');
+      showToast(
+        `⚠ Red Alert! ${dailyAfter.pct.toFixed(1)}% of daily income (Over 20% cap ${formatBDT(dailyAfter.cap20)})`,
+        { danger: true, duration: 3800 }
+      );
+    } else if (targetAfter.exceeded) {
       haptic('warn');
       if (targetAfter.overallExceeded) {
         showToast(
@@ -3217,7 +4003,7 @@ function handleEntrySubmit(e) {
       }
     } else {
       haptic('success');
-      showToast(`${wasEdit ? 'Updated' : 'Logged'} ${formatBDT(amount)} · ${category}`);
+      showToast(`${wasEdit ? 'Updated' : 'Logged'} ${formatBDT(amount)} · ${category} (${getMethodShortLabel(paymentMethod)})`);
     }
 
     dispatchMutation({
@@ -3226,6 +4012,7 @@ function handleEntrySubmit(e) {
       timestamp: nowIso,
       date,
       category,
+      paymentMethod,
       note,
       amount,
     });
@@ -3233,12 +4020,16 @@ function handleEntrySubmit(e) {
     const id = generateId('inc');
     const date = $('#incomeDateInput').value || getTodayStr();
     const source = $('#sourceInput').value.trim() || state.selectedSource || 'Salary';
+    const paymentMethod = state.selectedIncomeMethod || 'Bank Transfer';
+
+    saveMethodMemory(source, paymentMethod, 'income');
 
     const item = {
       id,
       timestamp: nowIso,
       date,
       source,
+      paymentMethod,
       amount,
       type: 'income',
     };
@@ -3248,7 +4039,7 @@ function handleEntrySubmit(e) {
     closeEntryModal();
     renderAll();
     haptic('success');
-    showToast(`${wasEdit ? 'Updated' : 'Added'} +${formatBDT(amount)} · ${source}`);
+    showToast(`${wasEdit ? 'Updated' : 'Added'} +${formatBDT(amount)} · ${source} (${getMethodShortLabel(paymentMethod)})`);
 
     dispatchMutation({
       action: 'addIncome',
@@ -3256,6 +4047,7 @@ function handleEntrySubmit(e) {
       timestamp: nowIso,
       date,
       source,
+      paymentMethod,
       amount,
     });
   } else if (state.entryMode === 'savings') {
@@ -3562,7 +4354,8 @@ function openTxActionModal(id, type) {
   } else {
     $('#txDetailType').textContent = isIncome ? 'INCOME' : 'EXPENSE';
     $('#txDetailAmount').textContent = isIncome ? formatBDT(tx.amount, { signed: true }) : `−${formatBDT(tx.amount)}`;
-    $('#txDetailMeta').textContent = `${isIncome ? tx.source : tx.category} · ${formatShortDate(tx.date)}`;
+    const methodPart = tx.paymentMethod ? ` · ${tx.paymentMethod}` : '';
+    $('#txDetailMeta').textContent = `${isIncome ? tx.source : tx.category}${methodPart} · ${formatShortDate(tx.date)}`;
   }
 
   const noteEl = $('#txDetailNote');
@@ -3819,16 +4612,35 @@ function bindPullToRefresh() {
    -------------------------------------------------------------------------- */
 
 function bindEvents() {
-  // Bottom Nav & Home Glance Card
+  // Bottom Nav, Gamified Streak Arena & Wallets Mode Toggle
   $$('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       haptic('tap');
       switchView(btn.dataset.nav);
     });
   });
-  $('#dashTargetGlance').addEventListener('click', () => {
-    haptic('tap');
-    switchView('insights');
+  const streakCard = $('#dashStreakCard');
+  if (streakCard) {
+    streakCard.addEventListener('click', () => {
+      haptic('tap');
+      openArenaModal();
+    });
+  }
+  const closeArenaBtn = $('#closeArenaBtn');
+  if (closeArenaBtn) closeArenaBtn.addEventListener('click', closeArenaModal);
+  const arenaModalEl = $('#arenaModal');
+  if (arenaModalEl) {
+    arenaModalEl.addEventListener('click', (e) => {
+      if (e.target === arenaModalEl) closeArenaModal();
+    });
+    attachSheetDragToDismiss($('#arenaDragZone'), $('#arenaSheet'), arenaModalEl, closeArenaModal);
+  }
+  $$('[data-wallet-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('tap');
+      state.walletMode = btn.dataset.walletMode === 'balance' ? 'balance' : 'spent';
+      renderWalletsCard(computePeriodStats());
+    });
   });
   $('#seeAllHistoryBtn').addEventListener('click', () => {
     haptic('tap');
@@ -4112,6 +4924,7 @@ function bindEvents() {
     haptic('tap');
     state.historyScope = 'all';
     state.historyTypeFilter = 'all';
+    state.historyMethodFilter = 'all';
     state.historyCategoryFilter = 'all';
     state.historySearch = '';
     $('#historySearch').value = '';
@@ -4194,12 +5007,23 @@ function bindEvents() {
     }
   });
 
-  // Quick Amount Increment Chips
+  // Quick Amount Increment Chips & Inline Math Operators
+  $$('[data-calc-op]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('tap');
+      insertCalcOperator(btn.dataset.calcOp);
+    });
+  });
+  const calcEvalBtn = $('#calcEvalBtn');
+  if (calcEvalBtn) {
+    calcEvalBtn.addEventListener('click', applyCalcEvaluation);
+  }
+  $('#dateInput').addEventListener('change', renderEntryTargetImpact);
   $$('[data-quick-amt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       haptic('tap');
       const add = Number(btn.dataset.quickAmt) || 0;
-      const cur = Number($('#amountInput').value) || 0;
+      const cur = getParsedAmountValue();
       const next = Math.round((cur + add) * 100) / 100;
       $('#amountInput').value = String(next);
       updateAmountBoxControls();
@@ -4385,6 +5209,7 @@ function bindEvents() {
     if (!$('#targetModal').classList.contains('hidden')) closeTargetModal();
     if (!$('#txActionModal').classList.contains('hidden')) closeTxActionModal();
     if (!$('#settingsModal').classList.contains('hidden')) closeSettingsModal();
+    if ($('#arenaModal') && !$('#arenaModal').classList.contains('hidden')) closeArenaModal();
   });
 
   // VisualViewport height & offset sync so modals stay strictly above virtual keyboard

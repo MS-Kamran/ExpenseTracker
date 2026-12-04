@@ -1,7 +1,7 @@
 {
-  "name": "Ledger — Expense Tracker",
-  "short_name": "Ledger",
-  "description": "Minimalist monochrome personal expense and income tracker backed by Google Sheets.",
+  "name": "Hishab — Expense & Wallet Tracker",
+  "short_name": "Hishab",
+  "description": "Minimalist personal expense, income & payment channel tracker backed by Google Sheets.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

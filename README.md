@@ -1,6 +1,6 @@
-# Ledger — Personal Expense Tracker PWA
+# Hishab — Personal Expense, Income & Wallet Tracker PWA
 
-A zero-cost, mobile-first, strict-monochrome Personal Expense & Income Tracker Progressive Web App backed by your Google Sheet via a headless Google Apps Script API.
+A zero-cost, mobile-first Personal Expense, Income & Payment Channel Tracker Progressive Web App backed by your Google Sheet via a headless Google Apps Script API.
 
 ## Project Structure
 
@@ -34,7 +34,7 @@ expense-tracker/
 7. Click **Deploy**, authorize the requested Google Sheets permissions (if Google shows an unverified app warning, click **Advanced → Go to ... (unsafe) → Allow**), and copy the **Web app URL** (`https://script.google.com/macros/s/.../exec`).
 8. Open `frontend/app.js` and paste that URL into `CONFIG.APPS_SCRIPT_URL` at the top of the file (you can also paste it directly inside the app by tapping the sync status pill).
 
-> Note: `Code.gs` automatically creates the `Expenses` and `Income` tabs with headers on first request—you do not need to create them manually.
+> Note: `Code.gs` automatically creates or backfills the `Expenses` (with `Payment_Method`), `Income` (with `Payment_Method`), and `Savings` tabs on first request. If updating from an older version, re-deploy `Code.gs` as a **New deployment** (or **Manage deployments → Edit → New version**) in Google Apps Script.
 
 ---
 
@@ -63,4 +63,4 @@ expense-tracker/
 1. Open your hosted URL in **Safari**.
 2. Tap the **Share** button (square with upward arrow).
 3. Scroll down and tap **Add to Home Screen** → **Add**.
-4. Open **Ledger** from your Home Screen to run it in standalone mode.
+4. Open **Hishab** from your Home Screen to run it in standalone mode.

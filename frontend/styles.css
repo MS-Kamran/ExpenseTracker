@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Ledger — Interactive Minimalist Design System (Samsung S21+ & PWA Tuned)
+   Hishab — Interactive Minimalist Design System (Mobile & PWA Tuned)
    Palette:
      - Background:      #000000
      - Elevated Cards:  #0E0E0E / #161616
@@ -3519,4 +3519,577 @@ body.theme-light .tx-amount.savings-add {
 body.theme-light .tx-badge-icon.savings-withdraw,
 body.theme-light .tx-amount.savings-withdraw {
   color: #B45309;
+}
+
+/* ==========================================================================
+   Hishab: Gamified Streak Card, Wallets Grid, Inline Calculator & Arena Sheet
+   ========================================================================== */
+
+.streak-card {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.streak-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.streak-flame-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.streak-flame-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.streak-card.ok .streak-flame-badge {
+  background: var(--ok-soft);
+  border-color: rgba(48, 209, 88, 0.38);
+}
+
+.streak-card.warn .streak-flame-badge {
+  background: var(--warn-soft);
+  border-color: rgba(255, 159, 10, 0.45);
+}
+
+.streak-card.danger .streak-flame-badge {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+.streak-title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.streak-headline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.streak-count-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.streak-shield-pill {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.streak-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.streak-day-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.streak-day-node.today {
+  border-color: var(--ink);
+}
+
+.streak-day-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.streak-day-node.ok .streak-day-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.streak-day-node.zero .streak-day-icon {
+  background: rgba(255, 214, 10, 0.16);
+  color: #FFD60A;
+}
+
+.streak-day-node.shielded .streak-day-icon {
+  background: rgba(96, 165, 250, 0.18);
+  color: #60A5FA;
+}
+
+.streak-day-node.over .streak-day-icon {
+  background: var(--danger);
+  color: #FFFFFF;
+}
+
+body.theme-light .streak-day-node.ok .streak-day-icon {
+  color: #15803D;
+}
+
+body.theme-light .streak-day-node.zero .streak-day-icon {
+  color: #B45309;
+}
+
+body.theme-light .streak-day-node.shielded .streak-day-icon {
+  color: #1D4ED8;
+}
+
+.streak-day-lbl {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.streak-xp-track {
+  height: 5px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.streak-xp-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--ok) 0%, #60A5FA 100%);
+  transition: width 360ms var(--ease);
+}
+
+.streak-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.streak-carryover-pill {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.streak-carryover-pill.positive {
+  color: var(--ok);
+}
+
+.streak-carryover-pill.negative {
+  color: #FF6B63;
+}
+
+body.theme-light .streak-carryover-pill.positive {
+  color: #15803D;
+}
+
+body.theme-light .streak-carryover-pill.negative {
+  color: #D92D20;
+}
+
+.streak-mot-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.streak-card.ok .motivation-badge {
+  background: var(--ok-soft);
+  border-color: rgba(48, 209, 88, 0.35);
+  color: var(--ok);
+}
+
+.streak-card.warn .motivation-badge {
+  background: var(--warn-soft);
+  border-color: rgba(255, 159, 10, 0.45);
+  color: var(--warn);
+}
+
+.streak-card.danger .motivation-badge {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #FFFFFF;
+}
+
+body.theme-light .streak-card.ok .motivation-badge {
+  color: #15803D;
+}
+
+/* Payment Channels / Wallets Grid on Home */
+.wallets-head {
+  margin-bottom: 10px;
+}
+
+.wallets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wallet-tile {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  transition: transform 120ms var(--ease), border-color 150ms var(--ease);
+}
+
+.wallet-tile:active {
+  transform: scale(0.96);
+}
+
+.wallet-tile-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wallet-tile-amt {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wallet-tile-amt.spent {
+  color: var(--ink);
+}
+
+.wallet-tile-amt.positive {
+  color: var(--ok);
+}
+
+.wallet-tile-amt.negative {
+  color: #FF6B63;
+}
+
+body.theme-light .wallet-tile-amt.positive {
+  color: #15803D;
+}
+
+body.theme-light .wallet-tile-amt.negative {
+  color: #D92D20;
+}
+
+/* Inline Calculator Operators & Live Preview */
+.calc-preview-chip {
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--ok-soft);
+  border: 1px solid rgba(48, 209, 88, 0.35);
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body.theme-light .calc-preview-chip {
+  color: #15803D;
+}
+
+.calc-ops-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.calc-op-btn {
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  transition: transform 110ms var(--ease), background 140ms var(--ease);
+}
+
+.calc-op-btn:active {
+  transform: scale(0.94);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.calc-eq-btn {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.method-pill-grid {
+  margin-bottom: 12px;
+}
+
+.method-pill {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+/* Hishab Arena Modal (Quests & Badges) */
+.arena-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.arena-hero {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.arena-rank-title {
+  display: block;
+  margin-top: 2px;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.arena-xp-pill {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--ok-soft);
+  border: 1px solid rgba(48, 209, 88, 0.35);
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+body.theme-light .arena-xp-pill {
+  color: #15803D;
+}
+
+.arena-xp-track {
+  height: 7px;
+}
+
+.arena-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.arena-stat-box {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.arena-stat-box strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.arena-carryover-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.arena-carryover-box strong {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-carryover-box strong.surplus {
+  color: var(--ok);
+}
+
+.arena-carryover-box strong.deficit {
+  color: #FF6B63;
+}
+
+body.theme-light .arena-carryover-box strong.surplus {
+  color: #15803D;
+}
+
+body.theme-light .arena-carryover-box strong.deficit {
+  color: #D92D20;
+}
+
+.arena-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-quests-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-quest-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arena-quest-item.done {
+  border-color: rgba(48, 209, 88, 0.4);
+}
+
+.arena-quest-item.over {
+  border-color: var(--danger-border);
+}
+
+.arena-quest-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.arena-quest-reward {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ok);
+}
+
+body.theme-light .arena-quest-reward {
+  color: #15803D;
+}
+
+.arena-quest-bar {
+  height: 5px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.arena-quest-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+}
+
+.arena-quest-fill.ok {
+  background: var(--ok);
+}
+
+.arena-quest-fill.exceeded {
+  background: var(--danger);
+}
+
+.arena-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.arena-badge-card {
+  padding: 10px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+}
+
+.arena-badge-card.unlocked {
+  border-color: rgba(48, 209, 88, 0.42);
+  background: var(--ok-soft);
+}
+
+.arena-badge-card.locked {
+  opacity: 0.48;
+}
+
+.arena-badge-icon {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.arena-badge-name {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.arena-badge-desc {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.25;
 }

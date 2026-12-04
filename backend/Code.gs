@@ -1,5 +1,5 @@
 /**
- * Personal Expense Tracker — Headless Google Apps Script Backend
+ * Hishab — Personal Expense, Income & Wallet Tracker (Headless Google Apps Script Backend)
  *
  * Attach this script to your Google Sheet (Extensions -> Apps Script),
  * then deploy as a Web App:
@@ -13,8 +13,9 @@ const SHEET_EXPENSES = 'Expenses';
 const SHEET_INCOME = 'Income';
 const SHEET_SAVINGS = 'Savings';
 
-const EXPENSES_HEADERS = ['ID', 'Timestamp', 'Date', 'Category', 'Item_Note', 'Amount'];
-const INCOME_HEADERS = ['ID', 'Timestamp', 'Date', 'Source', 'Amount'];
+// Payment_Method is appended as the last column so existing sheets stay 100% compatible.
+const EXPENSES_HEADERS = ['ID', 'Timestamp', 'Date', 'Category', 'Item_Note', 'Amount', 'Payment_Method'];
+const INCOME_HEADERS = ['ID', 'Timestamp', 'Date', 'Source', 'Amount', 'Payment_Method'];
 const SAVINGS_HEADERS = ['ID', 'Timestamp', 'Date', 'Action', 'Note', 'Amount'];
 
 const DEFAULT_CATEGORIES = [
@@ -65,7 +66,10 @@ function ensureSheet_(ss, name, headers) {
     sheet.setFrozenRows(1);
     // Keep ID, Timestamp, and Date columns as plain text to avoid auto-reformatting.
     sheet.getRange('A:C').setNumberFormat('@');
-    sheet.getRange(1, headers.length, sheet.getMaxRows(), 1).setNumberFormat('#,##0.00');
+    const amountCol = headers.indexOf('Amount') + 1;
+    if (amountCol > 0) {
+      sheet.getRange(1, amountCol, sheet.getMaxRows(), 1).setNumberFormat('#,##0.00');
+    }
   } else {
     const firstRow = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
     const hasHeader = firstRow.some((cell) => String(cell).trim() !== '');
@@ -73,6 +77,15 @@ function ensureSheet_(ss, name, headers) {
       sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
       sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
       sheet.setFrozenRows(1);
+    } else {
+      // Backfill any newly added trailing headers (e.g., Payment_Method) on existing sheets.
+      for (let c = 0; c < headers.length; c++) {
+        if (String(firstRow[c] || '').trim() === '') {
+          const cell = sheet.getRange(1, c + 1);
+          cell.setValue(headers[c]);
+          cell.setFontWeight('bold');
+        }
+      }
     }
   }
 
@@ -135,6 +148,22 @@ function normalizeSavingsAction_(value) {
 }
 
 /**
+ * Normalize payment method string cleanly while keeping legacy blank rows safe.
+ */
+function normalizePaymentMethod_(value, fallback) {
+  const raw = String(value || '').trim();
+  if (!raw) return fallback || '';
+  const lower = raw.toLowerCase();
+  if (lower === 'cash') return 'Cash';
+  if (lower === 'bkash') return 'bKash';
+  if (lower === 'nagad') return 'Nagad';
+  if (lower === 'card') return 'Card';
+  if (lower === 'bank transfer' || lower === 'bank') return 'Bank Transfer';
+  if (lower === 'other mfs' || lower === 'mfs' || lower === 'rocket' || lower === 'upay') return 'Other MFS';
+  return raw;
+}
+
+/**
  * Read all rows from Expenses, Income, and Savings sheets.
  */
 function readAllData_() {
@@ -157,6 +186,7 @@ function readAllData_() {
         category: String(row[3] || 'Other').trim() || 'Other',
         note: String(row[4] || '').trim(),
         amount: isFinite(amount) ? Math.round(amount * 100) / 100 : 0,
+        paymentMethod: normalizePaymentMethod_(row[6], ''),
         type: 'expense',
       });
     }
@@ -177,6 +207,7 @@ function readAllData_() {
         date: normalizeDate_(row[2], tz),
         source: String(row[3] || 'Salary').trim() || 'Salary',
         amount: isFinite(amount) ? Math.round(amount * 100) / 100 : 0,
+        paymentMethod: normalizePaymentMethod_(row[5], ''),
         type: 'income',
       });
     }
@@ -249,6 +280,7 @@ function computeSummaries_(expenses, income, savings, tz) {
     let spent = 0;
     let expCount = 0;
     const byCategory = {};
+    const byPaymentMethod = {};
 
     for (let i = 0; i < expenses.length; i++) {
       const e = expenses[i];
@@ -256,6 +288,8 @@ function computeSummaries_(expenses, income, savings, tz) {
       spent += e.amount;
       expCount++;
       byCategory[e.category] = (byCategory[e.category] || 0) + e.amount;
+      const pm = e.paymentMethod || 'Unspecified';
+      byPaymentMethod[pm] = (byPaymentMethod[pm] || 0) + e.amount;
     }
 
     let rawIncome = 0;
@@ -303,6 +337,7 @@ function computeSummaries_(expenses, income, savings, tz) {
       expenseCount: expCount,
       incomeCount: incCount,
       byCategory,
+      byPaymentMethod,
     };
   }
 
@@ -331,6 +366,7 @@ function addExpense_(payload) {
   const date = normalizeDate_(payload.date, tz);
   const category = String(payload.category || 'Other').trim() || 'Other';
   const note = String(payload.note || payload.itemNote || '').trim();
+  const paymentMethod = normalizePaymentMethod_(payload.paymentMethod || payload.method, 'Cash');
 
   // Prevent duplicate insertion if client retries the same optimistic ID
   if (findRowById_(expensesSheet, id) !== -1) {
@@ -338,12 +374,12 @@ function addExpense_(payload) {
     return {
       ok: true,
       duplicate: true,
-      item: { id, timestamp, date, category, note, amount, type: 'expense' },
+      item: { id, timestamp, date, category, note, amount, paymentMethod, type: 'expense' },
       summaries: data.summaries,
     };
   }
 
-  expensesSheet.appendRow([id, timestamp, date, category, note, amount]);
+  expensesSheet.appendRow([id, timestamp, date, category, note, amount, paymentMethod]);
   const newRow = expensesSheet.getLastRow();
   expensesSheet.getRange(newRow, 1, 1, 3).setNumberFormat('@');
   expensesSheet.getRange(newRow, 6).setNumberFormat('#,##0.00');
@@ -351,7 +387,7 @@ function addExpense_(payload) {
   const data = readAllData_();
   return {
     ok: true,
-    item: { id, timestamp, date, category, note, amount, type: 'expense' },
+    item: { id, timestamp, date, category, note, amount, paymentMethod, type: 'expense' },
     summaries: data.summaries,
   };
 }
@@ -372,18 +408,19 @@ function addIncome_(payload) {
   const timestamp = String(payload.timestamp || '').trim() || new Date().toISOString();
   const date = normalizeDate_(payload.date, tz);
   const source = String(payload.source || 'Salary').trim() || 'Salary';
+  const paymentMethod = normalizePaymentMethod_(payload.paymentMethod || payload.method, 'Bank Transfer');
 
   if (findRowById_(incomeSheet, id) !== -1) {
     const data = readAllData_();
     return {
       ok: true,
       duplicate: true,
-      item: { id, timestamp, date, source, amount, type: 'income' },
+      item: { id, timestamp, date, source, amount, paymentMethod, type: 'income' },
       summaries: data.summaries,
     };
   }
 
-  incomeSheet.appendRow([id, timestamp, date, source, amount]);
+  incomeSheet.appendRow([id, timestamp, date, source, amount, paymentMethod]);
   const newRow = incomeSheet.getLastRow();
   incomeSheet.getRange(newRow, 1, 1, 3).setNumberFormat('@');
   incomeSheet.getRange(newRow, 5).setNumberFormat('#,##0.00');
@@ -391,7 +428,7 @@ function addIncome_(payload) {
   const data = readAllData_();
   return {
     ok: true,
-    item: { id, timestamp, date, source, amount, type: 'income' },
+    item: { id, timestamp, date, source, amount, paymentMethod, type: 'income' },
     summaries: data.summaries,
   };
 }

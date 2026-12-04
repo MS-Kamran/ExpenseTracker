@@ -7,9 +7,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Ledger" />
-  <meta name="description" content="Zero-cost minimalist personal expense tracker PWA backed by Google Sheets." />
-  <title>Ledger — Expense Tracker</title>
+  <meta name="apple-mobile-web-app-title" content="Hishab" />
+  <meta name="description" content="Hishab — Simple personal expense, income & payment channel tracker backed by Google Sheets." />
+  <title>Hishab — Expense &amp; Wallet Tracker</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.svg" />
@@ -25,7 +25,7 @@
   <div class="launch-veil" id="launchVeil" aria-hidden="true">
     <div class="launch-emblem">
       <span class="launch-mark">৳</span>
-      <span class="launch-word">LEDGER</span>
+      <span class="launch-word">HISHAB</span>
     </div>
   </div>
 
@@ -41,8 +41,8 @@
         <span class="brand-mark" aria-hidden="true">৳</span>
         <div class="brand-text">
           <div class="brand-title-row">
-            <h1 class="brand-title">LEDGER</h1>
-            <span class="alert-pill hidden" id="headerAlertPill">OVER TARGET</span>
+            <h1 class="brand-title">HISHAB</h1>
+            <span class="alert-pill hidden" id="headerAlertPill">OVER 20%</span>
           </div>
           <button type="button" id="syncStatusBtn" class="sync-pill" aria-label="Connection and sync settings">
             <span class="sync-dot" id="syncDot"></span>
@@ -138,11 +138,11 @@
     <!-- Timeframe Selector (Home & Insights) -->
     <div class="timeframe-bar" id="timeframeBar" role="tablist" aria-label="Timeframe filter">
       <button type="button" class="tf-btn active" data-tf="daily" role="tab" aria-selected="true">Today</button>
-      <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">Weekly</button>
-      <button type="button" class="tf-btn" data-tf="monthly" role="tab" aria-selected="false">Monthly</button>
+      <button type="button" class="tf-btn" data-tf="weekly" role="tab" aria-selected="false">7 Days</button>
+      <button type="button" class="tf-btn" data-tf="monthly" role="tab" aria-selected="false">Month</button>
       <button type="button" class="tf-btn" data-tf="all" role="tab" aria-selected="false">All</button>
-      <button type="button" class="tf-btn" data-tf="range" role="tab" aria-selected="false">Date Range</button>
-      <button type="button" class="tf-btn" data-tf="date" role="tab" aria-selected="false">Pick Date</button>
+      <button type="button" class="tf-btn" data-tf="date" role="tab" aria-selected="false">Date</button>
+      <button type="button" class="tf-btn" data-tf="range" role="tab" aria-selected="false">Range</button>
     </div>
 
     <!-- Custom Date Range Picker (Home & Insights) -->
@@ -191,27 +191,27 @@
     <main class="main-content">
       <!-- HOME / CLEAN DASHBOARD VIEW -->
       <section id="viewDashboard" class="view active" aria-label="Home Dashboard">
-        <!-- 3D Net Balance Hero Card -->
+        <!-- 3D Hero Card -->
         <article class="card card-3d hero-card" id="heroCard">
           <div class="hero-top">
             <div>
-              <span class="label-muted" id="periodLabel">TODAY · NET BALANCE</span>
+              <span class="label-muted" id="periodLabel">TODAY · SPENT</span>
               <div class="hero-amount" id="heroNetBalance">৳0</div>
             </div>
             <div class="status-badge neutral" id="statusBadge" aria-live="polite">
               <span id="statusSign"></span>
-              <span id="statusLabel">EVEN</span>
+              <span id="statusLabel">READY</span>
             </div>
           </div>
 
           <div class="hero-inline-metrics">
             <div class="hero-metric-pill income">
-              <span class="label-muted">CREDIT (+)</span>
-              <strong id="heroQuickIncome">+৳0</strong>
+              <span class="label-muted" id="heroMetricLeftLabel">DAILY INCOME (÷30)</span>
+              <strong id="heroQuickIncome">৳0</strong>
             </div>
             <div class="hero-metric-pill spent">
-              <span class="label-muted">DEBIT (−)</span>
-              <strong id="heroQuickSpent">−৳0</strong>
+              <span class="label-muted" id="heroMetricRightLabel">20% SAFE LIMIT</span>
+              <strong id="heroQuickSpent">৳0</strong>
             </div>
           </div>
 
@@ -225,36 +225,47 @@
           </div>
         </article>
 
-        <!-- Compact Target & Insights Glance Card (Tap to open Insights) -->
-        <button type="button" class="card card-3d glance-card interactive-card" id="dashTargetGlance">
-          <div class="glance-top">
-            <div class="glance-left">
-              <span class="label-muted">MONTHLY TARGET</span>
-              <strong class="glance-title" id="dashTargetTitle">30% Expense · 70% Savings</strong>
+        <!-- Gamified Daily Streak & Carryover Card (Tap to open Hishab Arena) -->
+        <button type="button" class="card card-3d streak-card interactive-card" id="dashStreakCard" aria-live="polite">
+          <div class="streak-card-top">
+            <div class="streak-flame-group">
+              <span class="streak-flame-badge" id="streakFlameBadge" aria-hidden="true">🔥</span>
+              <div class="streak-title-wrap">
+                <div class="streak-headline-row">
+                  <strong class="streak-count-title" id="streakCountTitle">0 Day Streak</strong>
+                  <span class="streak-shield-pill" id="streakShieldPill" title="Streak Shields protect 1 over-20% day">🛡 0</span>
+                </div>
+                <span class="muted-tiny" id="streakRankLine">Lv. 1 · Coin Rookie · 0 XP</span>
+              </div>
             </div>
-            <div class="glance-right">
-              <span class="target-state-badge" id="dashTargetBadge">ON TRACK</span>
-              <span class="glance-arrow" aria-hidden="true">›</span>
-            </div>
+            <span class="motivation-badge" id="motivationBadge">READY</span>
           </div>
-          <div class="ratio-track glance-track" aria-hidden="true">
-            <div class="ratio-fill" id="dashTargetFill" style="width: 0%"></div>
+
+          <div class="streak-week-strip" id="streakWeekStrip" aria-label="Last 7 days budget habit"></div>
+
+          <div class="streak-xp-track" aria-hidden="true">
+            <div class="streak-xp-fill" id="streakXpFill" style="width: 0%"></div>
           </div>
-          <div class="glance-foot">
-            <span class="muted-small" id="dashTargetSub">Tap for analytics, charts &amp; custom split</span>
+
+          <div class="streak-card-foot">
+            <span class="streak-carryover-pill" id="streakCarryoverText">Carryover: ৳0</span>
+            <span class="muted-tiny streak-mot-line" id="motivationLine">Tap for quests &amp; badges ›</span>
           </div>
         </button>
 
-        <!-- Motivation Point Card (Daily / Weekly / Monthly) -->
-        <article class="card card-3d motivation-card" id="dashMotivationCard" aria-live="polite">
-          <div class="motivation-left">
-            <span class="motivation-dot" id="motivationDot" aria-hidden="true"></span>
-            <div class="motivation-copy">
-              <span class="label-muted" id="motivationTag">TODAY'S FOCUS</span>
-              <strong class="motivation-line" id="motivationLine">Zero spent. Strong start.</strong>
+        <!-- Payment Channels / Wallets Card -->
+        <article class="card card-3d wallets-card" id="dashWalletsCard">
+          <div class="card-head wallets-head">
+            <div>
+              <h2 class="card-title">Payment Ways</h2>
+              <p class="card-subtitle" id="walletsSubtitle">Period spend · Tap to filter history</p>
+            </div>
+            <div class="mini-toggle" role="group" aria-label="Wallet display mode">
+              <button type="button" class="mini-btn active" data-wallet-mode="spent">Spent</button>
+              <button type="button" class="mini-btn" data-wallet-mode="balance">Balance</button>
             </div>
           </div>
-          <span class="motivation-badge" id="motivationBadge">SAVINGS</span>
+          <div class="wallets-grid" id="dashWalletsGrid"></div>
         </article>
 
         <!-- Recent Transactions Preview (Clean 4-item feed) -->
@@ -366,6 +377,21 @@
             <span class="kpi-sub" id="kpiAvgBasis">Per active day</span>
           </article>
         </div>
+
+        <!-- Payment Channel Breakdown Card -->
+        <article class="card card-3d chart-card" id="paymentMethodCard">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Payment Channels</h2>
+              <p class="card-subtitle" id="paymentBreakdownSub">Where your money flows</p>
+            </div>
+            <span class="history-count-pill" id="paymentTopBadge">—</span>
+          </div>
+          <div class="empty-state hidden" id="paymentBreakdownEmpty">
+            Log entries with a payment method to see channel stats.
+          </div>
+          <ul class="breakdown-list" id="paymentBreakdownList"></ul>
+        </article>
 
         <!-- Category Breakdown Chart Card -->
         <article class="card card-3d chart-card">
@@ -562,9 +588,11 @@
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            <input type="search" id="historySearch" class="search-input" enterkeyhint="search" placeholder="Search note, category, amount, or date..." autocomplete="off" />
+            <input type="search" id="historySearch" class="search-input" enterkeyhint="search" placeholder="Search note, category, bKash, cash, amount..." autocomplete="off" />
             <button type="button" id="clearHistorySearchBtn" class="search-clear-btn hidden" aria-label="Clear search">×</button>
           </div>
+
+          <div class="pill-scroller" id="historyMethodPills" aria-label="Filter by payment method"></div>
 
           <div class="pill-scroller" id="historyCategoryPills" aria-label="Filter by category"></div>
         </article>
@@ -643,25 +671,34 @@
             <button type="button" class="seg-btn" id="modeSavingsBtn" data-entry-mode="savings" role="tab" aria-selected="false">Savings</button>
           </div>
 
-          <!-- Amount Input -->
+          <!-- Amount Input (Supports Inline Quick Calculator e.g. 120+85+40) -->
           <div class="amount-box" id="amountBoxWrap">
             <span class="currency-prefix">৳</span>
             <input
-              type="number"
+              type="text"
               id="amountInput"
               class="amount-input"
               inputmode="decimal"
               enterkeyhint="done"
-              step="0.01"
-              min="0.01"
-              placeholder="0"
+              autocomplete="off"
+              placeholder="0 or 120+85"
               required
-              aria-label="Amount in BDT"
+              aria-label="Amount or math expression in BDT"
             />
+            <span class="calc-preview-chip hidden" id="calcPreviewChip">= ৳0</span>
             <button type="button" id="clearAmountBtn" class="inline-clear-btn hidden" aria-label="Clear amount">×</button>
           </div>
 
-          <!-- Live Monthly Target Impact Preview -->
+          <!-- Inline Quick Math Operators -->
+          <div class="calc-ops-row" aria-label="Quick calculator operators">
+            <button type="button" class="calc-op-btn" data-calc-op="+">+</button>
+            <button type="button" class="calc-op-btn" data-calc-op="-">−</button>
+            <button type="button" class="calc-op-btn" data-calc-op="*">×</button>
+            <button type="button" class="calc-op-btn" data-calc-op="/">÷</button>
+            <button type="button" class="calc-op-btn calc-eq-btn" id="calcEvalBtn">=</button>
+          </div>
+
+          <!-- Live Daily 20% & Monthly Target Impact Preview -->
           <div class="entry-impact-pill hidden" id="entryTargetImpact" aria-live="polite"></div>
 
           <!-- Auto-Suggested Frequent Amounts -->
@@ -695,6 +732,11 @@
 
             <div class="pill-grid" id="expenseCategoryPills"></div>
 
+            <div class="field-header">
+              <label class="label-muted">PAID VIA</label>
+            </div>
+            <div class="pill-grid method-pill-grid" id="expenseMethodPills"></div>
+
             <!-- Frequent Note Suggestions -->
             <div class="suggest-notes-wrap hidden" id="frequentNotesWrap">
               <span class="label-muted">FREQUENT NOTES</span>
@@ -719,6 +761,11 @@
               <label class="label-muted">INCOME SOURCE</label>
             </div>
             <div class="pill-grid" id="incomeSourcePills"></div>
+
+            <div class="field-header">
+              <label class="label-muted">RECEIVED IN</label>
+            </div>
+            <div class="pill-grid method-pill-grid" id="incomeMethodPills"></div>
 
             <div class="two-col-fields">
               <div class="field-group">
@@ -919,6 +966,70 @@
         <div class="settings-actions">
           <button type="button" class="btn-primary" id="saveApiUrlBtn">Save &amp; Sync Now</button>
           <button type="button" class="btn-secondary" id="clearCacheBtn">Reset Local Cache</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hishab Arena Modal (Gamified Streaks, Quests, Carryover & Badges) -->
+  <div class="modal-backdrop hidden" id="arenaModal" role="dialog" aria-modal="true" aria-labelledby="arenaModalTitle">
+    <div class="bottom-sheet" id="arenaSheet">
+      <div class="sheet-drag-zone" id="arenaDragZone">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+          <h2 id="arenaModalTitle" class="sheet-title">Hishab Streak Arena</h2>
+          <button type="button" class="icon-btn" id="closeArenaBtn" aria-label="Close arena">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="sheet-scroll-body arena-body">
+        <div class="arena-hero">
+          <div class="arena-hero-top">
+            <div>
+              <span class="label-muted" id="arenaLevelLabel">LEVEL 1</span>
+              <strong class="arena-rank-title" id="arenaRankTitle">Coin Rookie</strong>
+            </div>
+            <span class="arena-xp-pill" id="arenaXpPill">0 XP</span>
+          </div>
+          <div class="streak-xp-track arena-xp-track">
+            <div class="streak-xp-fill" id="arenaXpFill" style="width: 0%"></div>
+          </div>
+          <span class="muted-tiny" id="arenaNextRankHint">150 XP to Taka Scout</span>
+        </div>
+
+        <div class="arena-stats-grid">
+          <div class="arena-stat-box">
+            <span class="label-muted">STREAK</span>
+            <strong id="arenaCurrentStreak">0d</strong>
+          </div>
+          <div class="arena-stat-box">
+            <span class="label-muted">BEST</span>
+            <strong id="arenaBestStreak">0d</strong>
+          </div>
+          <div class="arena-stat-box">
+            <span class="label-muted">SHIELDS</span>
+            <strong id="arenaShields">🛡 0</strong>
+          </div>
+        </div>
+
+        <div class="arena-carryover-box" id="arenaCarryoverBox">
+          <span class="label-muted">MONTHLY CARRYOVER POOL</span>
+          <strong id="arenaCarryoverVal">৳0</strong>
+          <span class="muted-tiny" id="arenaCarryoverDesc">Daily 20% cap saved vs spent this month</span>
+        </div>
+
+        <div class="arena-section">
+          <span class="label-muted">ACTIVE MISSIONS</span>
+          <div class="arena-quests-list" id="arenaQuestsList"></div>
+        </div>
+
+        <div class="arena-section">
+          <span class="label-muted">TROPHY BADGES</span>
+          <div class="arena-badges-grid" id="arenaBadgesGrid"></div>
         </div>
       </div>
     </div>
