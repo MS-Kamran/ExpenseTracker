@@ -1,22 +1,32 @@
 /**
- * Hishab — Personal Expense, Income & Wallet Tracker (Headless Google Apps Script Backend)
+ * Hishab — Personal Expense, Income & Wallet Tracker (Headless Google Apps Script Backend v2.0)
  *
  * Attach this script to your Google Sheet (Extensions -> Apps Script),
  * then deploy as a Web App:
  *   - Execute as: Me
  *   - Who has access: Anyone
+ *
+ * OPTIONAL SECURITY (Recommended):
+ *   In Apps Script -> Project Settings -> Script Properties, add:
+ *     Key: API_TOKEN
+ *     Value: <any long random secret string>
+ *   When API_TOKEN is unset, legacy clients continue to work without a token.
+ *   When API_TOKEN is set, every GET (?token=...) and POST (payload.token) must match it.
  */
 
+const API_VERSION = '2.0';
 const SPREADSHEET_ID = '16BR17emwnQKL3Sc2_VYTUj8H4q942V0xc7_Z6hNFCVo';
 
 const SHEET_EXPENSES = 'Expenses';
 const SHEET_INCOME = 'Income';
 const SHEET_SAVINGS = 'Savings';
+const SHEET_SETTINGS = 'Settings';
 
-// Payment_Method is appended as the last column so existing sheets stay 100% compatible.
+// Trailing columns stay optional so existing sheets remain 100% compatible.
 const EXPENSES_HEADERS = ['ID', 'Timestamp', 'Date', 'Category', 'Item_Note', 'Amount', 'Payment_Method'];
 const INCOME_HEADERS = ['ID', 'Timestamp', 'Date', 'Source', 'Amount', 'Payment_Method'];
-const SAVINGS_HEADERS = ['ID', 'Timestamp', 'Date', 'Action', 'Note', 'Amount'];
+const SAVINGS_HEADERS = ['ID', 'Timestamp', 'Date', 'Action', 'Note', 'Amount', 'Payment_Method'];
+const SETTINGS_HEADERS = ['Key', 'Value', 'Updated_At'];
 
 const DEFAULT_CATEGORIES = [
   'Food',
@@ -39,15 +49,91 @@ function getSpreadsheet_() {
 }
 
 /**
- * Ensure Expenses, Income, and Savings sheets exist with proper headers.
- * @return {{ expensesSheet: GoogleAppsScript.Spreadsheet.Sheet, incomeSheet: GoogleAppsScript.Spreadsheet.Sheet, savingsSheet: GoogleAppsScript.Spreadsheet.Sheet }}
+ * Ensure Expenses, Income, Savings, and Settings sheets exist with proper headers.
  */
 function initSheets_() {
   const ss = getSpreadsheet_();
   const expensesSheet = ensureSheet_(ss, SHEET_EXPENSES, EXPENSES_HEADERS);
   const incomeSheet = ensureSheet_(ss, SHEET_INCOME, INCOME_HEADERS);
   const savingsSheet = ensureSheet_(ss, SHEET_SAVINGS, SAVINGS_HEADERS);
-  return { expensesSheet, incomeSheet, savingsSheet };
+  const settingsSheet = ensureSheet_(ss, SHEET_SETTINGS, SETTINGS_HEADERS);
+  return { expensesSheet, incomeSheet, savingsSheet, settingsSheet };
+}
+
+/**
+ * Guard against spreadsheet formula injection (=, +, -, @, tab, CR).
+ * Prefixing with a single quote stores the value literally in Google Sheets.
+ */
+function sanitizeText_(value) {
+  const str = String(value == null ? '' : value).trim();
+  if (!str) return '';
+  const first = str.charAt(0);
+  if (first === '=' || first === '+' || first === '-' || first === '@' || first === '\t' || first === '\r') {
+    return "'" + str;
+  }
+  return str;
+}
+
+/**
+ * Optional API token check backed by Script Properties.
+ * Returns true if API_TOKEN is unset OR matches the provided candidate.
+ */
+function isAuthorized_(candidateToken) {
+  const expected = String(PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '').trim();
+  if (!expected) return true;
+  const given = String(candidateToken || '').trim();
+  if (given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function readSettings_(settingsSheet) {
+  const out = {};
+  const lastRow = settingsSheet.getLastRow();
+  if (lastRow <= 1) return out;
+  const rows = settingsSheet.getRange(2, 1, lastRow - 1, SETTINGS_HEADERS.length).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    const key = String(rows[i][0] || '').trim();
+    if (!key) continue;
+    out[key] = String(rows[i][1] == null ? '' : rows[i][1]);
+  }
+  return out;
+}
+
+function saveSettings_(payload) {
+  const { settingsSheet } = initSheets_();
+  const entries = payload.settings;
+  if (!entries || typeof entries !== 'object') {
+    throw new Error('settings object is required.');
+  }
+  const nowIso = new Date().toISOString();
+  const existingKeys = {};
+  const lastRow = settingsSheet.getLastRow();
+  if (lastRow > 1) {
+    const keys = settingsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < keys.length; i++) {
+      const k = String(keys[i][0] || '').trim();
+      if (k) existingKeys[k] = i + 2;
+    }
+  }
+  Object.keys(entries).forEach((rawKey) => {
+    const key = sanitizeText_(rawKey);
+    if (!key) return;
+    const rawVal = entries[rawKey];
+    const valueStr = typeof rawVal === 'string' ? rawVal : JSON.stringify(rawVal);
+    const safeVal = sanitizeText_(valueStr);
+    if (existingKeys[key]) {
+      settingsSheet.getRange(existingKeys[key], 2, 1, 2).setValues([[safeVal, nowIso]]);
+    } else {
+      settingsSheet.appendRow([key, safeVal, nowIso]);
+      const nr = settingsSheet.getLastRow();
+      settingsSheet.getRange(nr, 1, 1, 3).setNumberFormat('@');
+    }
+  });
+  return { ok: true, settings: readSettings_(settingsSheet), updatedAt: nowIso };
 }
 
 /**
@@ -167,7 +253,7 @@ function normalizePaymentMethod_(value, fallback) {
  * Read all rows from Expenses, Income, and Savings sheets.
  */
 function readAllData_() {
-  const { expensesSheet, incomeSheet, savingsSheet } = initSheets_();
+  const { expensesSheet, incomeSheet, savingsSheet, settingsSheet } = initSheets_();
   const tz = getSpreadsheet_().getSpreadsheetTimeZone() || Session.getScriptTimeZone() || 'Asia/Dhaka';
 
   const expenses = [];
@@ -233,6 +319,7 @@ function readAllData_() {
         savingsAction,
         note: String(row[4] || '').trim(),
         amount: cleanAmt,
+        paymentMethod: normalizePaymentMethod_(row[6], ''),
         type: 'savings',
       });
     }
@@ -258,6 +345,7 @@ function readAllData_() {
     income,
     savings,
     savingsBalance,
+    settings: readSettings_(settingsSheet),
     categories: Array.from(categorySet),
     summaries: computeSummaries_(expenses, income, savings, tz),
   };
@@ -379,17 +467,25 @@ function addExpense_(payload) {
     };
   }
 
-  expensesSheet.appendRow([id, timestamp, date, category, note, amount, paymentMethod]);
+  expensesSheet.appendRow([
+    sanitizeText_(id),
+    timestamp,
+    date,
+    sanitizeText_(category),
+    sanitizeText_(note),
+    amount,
+    sanitizeText_(paymentMethod),
+  ]);
   const newRow = expensesSheet.getLastRow();
   expensesSheet.getRange(newRow, 1, 1, 3).setNumberFormat('@');
   expensesSheet.getRange(newRow, 6).setNumberFormat('#,##0.00');
 
-  const data = readAllData_();
-  return {
-    ok: true,
-    item: { id, timestamp, date, category, note, amount, paymentMethod, type: 'expense' },
-    summaries: data.summaries,
-  };
+  const item = { id, timestamp, date, category, note, amount, paymentMethod, type: 'expense' };
+  if (payload.includeFullData === true) {
+    const data = readAllData_();
+    return { ok: true, item, summaries: data.summaries };
+  }
+  return { ok: true, item };
 }
 
 /**
@@ -420,17 +516,24 @@ function addIncome_(payload) {
     };
   }
 
-  incomeSheet.appendRow([id, timestamp, date, source, amount, paymentMethod]);
+  incomeSheet.appendRow([
+    sanitizeText_(id),
+    timestamp,
+    date,
+    sanitizeText_(source),
+    amount,
+    sanitizeText_(paymentMethod),
+  ]);
   const newRow = incomeSheet.getLastRow();
   incomeSheet.getRange(newRow, 1, 1, 3).setNumberFormat('@');
   incomeSheet.getRange(newRow, 5).setNumberFormat('#,##0.00');
 
-  const data = readAllData_();
-  return {
-    ok: true,
-    item: { id, timestamp, date, source, amount, paymentMethod, type: 'income' },
-    summaries: data.summaries,
-  };
+  const item = { id, timestamp, date, source, amount, paymentMethod, type: 'income' };
+  if (payload.includeFullData === true) {
+    const data = readAllData_();
+    return { ok: true, item, summaries: data.summaries };
+  }
+  return { ok: true, item };
 }
 
 /**
@@ -450,30 +553,96 @@ function addSavings_(payload) {
   const date = normalizeDate_(payload.date, tz);
   const savingsAction = normalizeSavingsAction_(payload.savingsAction || payload.mode || 'deposit');
   const note = String(payload.note || payload.itemNote || '').trim();
+  const paymentMethod = normalizePaymentMethod_(payload.paymentMethod || payload.method, '');
 
   if (findRowById_(savingsSheet, id) !== -1) {
-    const data = readAllData_();
-    return {
-      ok: true,
-      duplicate: true,
-      item: { id, timestamp, date, savingsAction, note, amount, type: 'savings' },
-      savingsBalance: data.savingsBalance,
-      summaries: data.summaries,
-    };
+    const item = { id, timestamp, date, savingsAction, note, amount, paymentMethod, type: 'savings' };
+    if (payload.includeFullData === true) {
+      const data = readAllData_();
+      return { ok: true, duplicate: true, item, savingsBalance: data.savingsBalance, summaries: data.summaries };
+    }
+    return { ok: true, duplicate: true, item };
   }
 
-  savingsSheet.appendRow([id, timestamp, date, savingsAction, note, amount]);
+  savingsSheet.appendRow([
+    sanitizeText_(id),
+    timestamp,
+    date,
+    savingsAction,
+    sanitizeText_(note),
+    amount,
+    sanitizeText_(paymentMethod),
+  ]);
   const newRow = savingsSheet.getLastRow();
   savingsSheet.getRange(newRow, 1, 1, 3).setNumberFormat('@');
   savingsSheet.getRange(newRow, 6).setNumberFormat('#,##0.00');
 
-  const data = readAllData_();
-  return {
-    ok: true,
-    item: { id, timestamp, date, savingsAction, note, amount, type: 'savings' },
-    savingsBalance: data.savingsBalance,
-    summaries: data.summaries,
-  };
+  const item = { id, timestamp, date, savingsAction, note, amount, paymentMethod, type: 'savings' };
+  if (payload.includeFullData === true) {
+    const data = readAllData_();
+    return { ok: true, item, savingsBalance: data.savingsBalance, summaries: data.summaries };
+  }
+  return { ok: true, item };
+}
+
+/**
+ * Atomically update an existing transaction row in-place by ID.
+ * Prevents the delete-then-add data loss race condition.
+ */
+function updateTransaction_(payload) {
+  const id = String(payload.id || '').trim();
+  if (!id) throw new Error('Transaction ID is required for update.');
+  const amount = parseAmount_(payload.amount);
+  if (amount === null) throw new Error('Invalid amount. Must be greater than 0.');
+
+  const type = String(payload.type || '').trim().toLowerCase();
+  const { expensesSheet, incomeSheet, savingsSheet } = initSheets_();
+  const tz = getSpreadsheet_().getSpreadsheetTimeZone() || Session.getScriptTimeZone() || 'Asia/Dhaka';
+  const date = normalizeDate_(payload.date, tz);
+  const timestamp = String(payload.timestamp || '').trim() || new Date().toISOString();
+
+  if (type === 'expense') {
+    const row = findRowById_(expensesSheet, id);
+    if (row === -1) return { ok: false, error: 'Transaction not found: ' + id };
+    const category = String(payload.category || 'Other').trim() || 'Other';
+    const note = String(payload.note || payload.itemNote || '').trim();
+    const paymentMethod = normalizePaymentMethod_(payload.paymentMethod || payload.method, 'Cash');
+    expensesSheet.getRange(row, 1, 1, EXPENSES_HEADERS.length).setValues([[
+      sanitizeText_(id), timestamp, date, sanitizeText_(category), sanitizeText_(note), amount, sanitizeText_(paymentMethod),
+    ]]);
+    expensesSheet.getRange(row, 1, 1, 3).setNumberFormat('@');
+    expensesSheet.getRange(row, 6).setNumberFormat('#,##0.00');
+    return { ok: true, item: { id, timestamp, date, category, note, amount, paymentMethod, type: 'expense' } };
+  }
+
+  if (type === 'income') {
+    const row = findRowById_(incomeSheet, id);
+    if (row === -1) return { ok: false, error: 'Transaction not found: ' + id };
+    const source = String(payload.source || 'Salary').trim() || 'Salary';
+    const paymentMethod = normalizePaymentMethod_(payload.paymentMethod || payload.method, 'Bank Transfer');
+    incomeSheet.getRange(row, 1, 1, INCOME_HEADERS.length).setValues([[
+      sanitizeText_(id), timestamp, date, sanitizeText_(source), amount, sanitizeText_(paymentMethod),
+    ]]);
+    incomeSheet.getRange(row, 1, 1, 3).setNumberFormat('@');
+    incomeSheet.getRange(row, 5).setNumberFormat('#,##0.00');
+    return { ok: true, item: { id, timestamp, date, source, amount, paymentMethod, type: 'income' } };
+  }
+
+  if (type === 'savings') {
+    const row = findRowById_(savingsSheet, id);
+    if (row === -1) return { ok: false, error: 'Transaction not found: ' + id };
+    const savingsAction = normalizeSavingsAction_(payload.savingsAction || payload.mode || 'deposit');
+    const note = String(payload.note || payload.itemNote || '').trim();
+    const paymentMethod = normalizePaymentMethod_(payload.paymentMethod || payload.method, '');
+    savingsSheet.getRange(row, 1, 1, SAVINGS_HEADERS.length).setValues([[
+      sanitizeText_(id), timestamp, date, savingsAction, sanitizeText_(note), amount, sanitizeText_(paymentMethod),
+    ]]);
+    savingsSheet.getRange(row, 1, 1, 3).setNumberFormat('@');
+    savingsSheet.getRange(row, 6).setNumberFormat('#,##0.00');
+    return { ok: true, item: { id, timestamp, date, savingsAction, note, amount, paymentMethod, type: 'savings' } };
+  }
+
+  throw new Error('Invalid transaction type: ' + type);
 }
 
 /**
@@ -529,14 +698,17 @@ function deleteTransaction_(payload) {
     };
   }
 
-  const data = readAllData_();
-  return {
-    ok: true,
-    deletedId: id,
-    type: deletedType,
-    savingsBalance: data.savingsBalance,
-    summaries: data.summaries,
-  };
+  if (payload.includeFullData === true) {
+    const data = readAllData_();
+    return {
+      ok: true,
+      deletedId: id,
+      type: deletedType,
+      savingsBalance: data.savingsBalance,
+      summaries: data.summaries,
+    };
+  }
+  return { ok: true, deletedId: id, type: deletedType };
 }
 
 /**
@@ -569,6 +741,11 @@ function parsePostPayload_(e) {
  */
 function doGet(e) {
   try {
+    const token = e && e.parameter ? e.parameter.token : '';
+    if (!isAuthorized_(token)) {
+      return jsonResponse_({ ok: false, error: 'Unauthorized', code: 401 });
+    }
+
     const action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'getAll';
 
     if (action === 'health') {
@@ -576,6 +753,8 @@ function doGet(e) {
       return jsonResponse_({
         ok: true,
         status: 'healthy',
+        version: API_VERSION,
+        capabilities: ['updateTransaction', 'settings', 'savingsPaymentMethod', 'tokenAuth'],
         currency: 'BDT',
         symbol: '৳',
         serverTime: new Date().toISOString(),
@@ -585,12 +764,14 @@ function doGet(e) {
     const data = readAllData_();
     return jsonResponse_({
       ok: true,
+      version: API_VERSION,
       currency: 'BDT',
       symbol: '৳',
       expenses: data.expenses,
       income: data.income,
       savings: data.savings,
       savingsBalance: data.savingsBalance,
+      settings: data.settings,
       categories: data.categories,
       summaries: data.summaries,
       serverTime: new Date().toISOString(),
@@ -604,7 +785,7 @@ function doGet(e) {
 }
 
 /**
- * HTTP POST handler — creates or deletes transactions under script lock.
+ * HTTP POST handler — creates, updates, or deletes transactions under script lock.
  * Client sends Content-Type: text/plain;charset=utf-8 to bypass CORS preflight.
  */
 function doPost(e) {
@@ -612,6 +793,10 @@ function doPost(e) {
   try {
     lock.waitLock(10000);
     const payload = parsePostPayload_(e);
+    const token = payload.token || (e && e.parameter ? e.parameter.token : '');
+    if (!isAuthorized_(token)) {
+      return jsonResponse_({ ok: false, error: 'Unauthorized', code: 401 });
+    }
     const action = String(payload.action || '').trim();
 
     let result;
@@ -625,19 +810,27 @@ function doPost(e) {
       case 'addSavings':
         result = addSavings_(payload);
         break;
+      case 'updateTransaction':
+        result = updateTransaction_(payload);
+        break;
       case 'deleteTransaction':
         result = deleteTransaction_(payload);
+        break;
+      case 'saveSettings':
+        result = saveSettings_(payload);
         break;
       case 'getAll': {
         const data = readAllData_();
         result = {
           ok: true,
+          version: API_VERSION,
           currency: 'BDT',
           symbol: '৳',
           expenses: data.expenses,
           income: data.income,
           savings: data.savings,
           savingsBalance: data.savingsBalance,
+          settings: data.settings,
           categories: data.categories,
           summaries: data.summaries,
           serverTime: new Date().toISOString(),

@@ -2,3 +2,14 @@
 *.log
 node_modules/
 .env
+
+# Android build outputs & local config
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+*.keystore
+*.jks
+*.apk
+
